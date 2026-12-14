@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** Ollama 0.40 (local model server, MLX runner on Apple Silicon) and its Python client; Qwen3.5 4B (nvfp4, 4.5B parameters); Gemma 4 E4B tested and rejected for memory use.
 - **Files:** `tommy/brain/local.py`, `tommy/brain/__init__.py` (LanguageModel interface), `tommy/app.py` (`--llm`, `--local-model`, warm-up), `tommy/config.py`, `tommy/skills/system.py`, `tommy/eval/scoring.py`, `evals/run_evals.py`, `tests/test_local_brain.py`, `docs/adr/0009-local-llm-qwen-via-ollama.md`, PLAN.md, README.md
 - **Metrics:** eval (85 cases): gemma4:e4b 72–74 correct, action p50 0.6 s / p95 2.2 s, 13 GB memory; **qwen3.5:4b 77 correct (90.6%), action p50 1.5 s / p95 2.5 s, 7.4 GB**. Fast path unchanged: 59/85, all correct. Tests 177 → 185.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 8babe0b (pushed to main)
 - **Follow-ups:** LLM-path latency above target (~1.5 s for a tool call); free weather source; "tell me a joke" refused; clarifying replies not always phrased as questions.
 
 ### 2026-12-15 02:05 IST — Phase 2: brain, fast-path router and core skills
@@ -61,7 +61,7 @@ Rules:
 - **Tech used:** Anthropic Python SDK (streaming, strict tools with eager input streaming, `effort: low`, prompt caching, server-side refusal fallback, `web_search_20260318`); pydantic (tool schemas + validation); AppleScript via `osascript` (Spotify, volume, quitting apps); `open -a` (apps, Chrome URLs); Spotify Web API (search); yt-dlp (YouTube lookup); macOS Keychain via `security` (secrets). Decision record: ADR 0008.
 - **Files:** `tommy/brain/`, `tommy/router/`, `tommy/skills/`, `tommy/secrets.py`, `tommy/eval/scoring.py`, `tommy/pipeline.py`, `tommy/app.py`, `tommy/config.py`, `evals/run_evals.py`, `tests/test_router.py`, `tests/test_skills.py`, `tests/test_brain.py`, `docs/adr/0008-brain-fast-path-plus-claude.md`
 - **Metrics:** router-only eval (85 cases, travel skipped): 59 handled on the fast path, 59/59 correct, ~1 ms. Full eval with Claude not run yet (needs sign-in, billed). Tests 38 → 177.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 8babe0b (pushed to main)
 - **Follow-ups:** sign in to Claude and run the full eval (exit: > 90% success); Spotify developer credentials; verify "play my liked songs"; tune the fast path from real-use logs.
 
 ### 2026-12-15 01:35 IST — Phase 1: voice loop on local models (echo mode)
