@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** Smart Turn v3.2 (Pipecat, BSD-2; Whisper Tiny encoder + classifier, 8 MB int8 ONNX) on ONNX Runtime CPU (~14 ms); Whisper feature extractor from `transformers` (already installed); regex word check.
 - **Files:** `tommy/vad/smart_turn.py`, `tommy/vad/turn_text.py`, `tommy/vad/endpointer.py`, `tommy/pipeline.py`, `tommy/config.py`, `tommy/app.py` (`--turn`), `tommy/models.py`, `scripts/download_models.py`, `tommy/router/rules.py`, `tommy/skills/media.py`, `evals/e2e_synthetic.py` (`--turn`), tests, `docs/adr/0011-smart-turn-taking.md`, PLAN.md, README.md
 - **Metrics:** synthetic end-to-end (20 commands, real models): end of turn p50 417 → **281 ms** (budget 300 ✓), p95 418 → 368 ms; e2e p50 752 → **583 ms**, p95 840 → 765 ms; transcripts unchanged. Router eval still 59/85 fast, 0 wrong. Tests 197 → 223.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 1497e6c (pushed to main)
 - **Follow-ups:** confirm on the user's real voice (pauses, "um"s); tune `turn_hold_ms` / threshold from logs.
 
 ### 2026-12-15 03:22 IST — Fix: Spotify opened but never started playback
@@ -61,7 +61,7 @@ Rules:
 - **Tech used:** Spotify Web API (search, devices, start playback, shuffle, saved tracks); OAuth 2.0 authorization code with PKCE (no client secret); `keyring` (writes the Keychain through the Security framework rather than a command line other processes could read); Python's http.server for the one-shot redirect; AppleScript kept for pause/next.
 - **Files:** `tommy/skills/spotify.py` (new), `tommy/skills/media.py`, `tommy/secrets.py`, `tommy/app.py` (`--spotify-login`), `tommy/router/rules.py`, `tests/test_spotify.py`, `tests/test_router.py`, `docs/adr/0010-spotify-web-api-playback.md`, README.md, PLAN.md
 - **Metrics:** tests 185 → 197. Real playback not yet verified on the user's account (needs their sign-in).
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 1497e6c (pushed to main)
 - **Follow-ups:** user creates the Spotify app and runs `--spotify-login`; verify songs, a playlist and Liked Songs play.
 
 ### 2026-12-15 03:00 IST — Phase 2: local LLM (Qwen3.5 4B via Ollama) as the default brain
