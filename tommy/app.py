@@ -1,6 +1,9 @@
 """Command-line entry point.
 
 uv run tommy                       # start the voice loop
+uv run tommy --text                # type commands instead of speaking (tests the brain)
+uv run tommy --text --dry-run      # ...without actually doing anything
+uv run tommy --echo                # Phase 1 mode: repeat what was heard
 uv run tommy --stt whisper         # use Whisper instead of Parakeet
 uv run tommy --barge-in speech     # interrupt by just talking (use headphones)
 uv run tommy --say "Hello there"   # speak a sentence and exit
@@ -19,8 +22,11 @@ from typing import TYPE_CHECKING, get_args
 from tommy import __version__, models
 from tommy.config import BargeInMode, Settings, SttBackend
 from tommy.stt import SpeechToText
+from tommy.telemetry.trace import SpanBudget, SpanResult, Stage, TurnTrace
 
 if TYPE_CHECKING:
+    from tommy.brain import Brain
+    from tommy.skills.base import SkillContext
     from tommy.tts.kokoro import KokoroTTS
 
 log = logging.getLogger("tommy")
@@ -40,6 +46,14 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--output-device", help="speaker name or index")
     p.add_argument("--say", metavar="TEXT", help="speak TEXT and exit")
     p.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
+    p.add_argument("--text", action="store_true", help="type commands instead of speaking")
+    p.add_argument("--dry-run", action="store_true", help="decide actions but don't run them")
+    p.add_argument("--echo", action="store_true", help="repeat what was heard (no brain)")
+    p.add_argument("--llm", choices=["local", "claude"], help="local model (free) or Claude")
+    p.add_argument("--local-model", help="Ollama model for --llm local, e.g. qwen3.5:4b")
+    p.add_argument("--model", help="Claude model, e.g. claude-opus-5-5, claude-haiku-5-5")
+    p.add_argument("--effort", choices=["low", "medium", "high"], help="Claude effort level")
+    p.add_argument("--fast", action="store_true", help="Claude fast mode (2x price)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -53,6 +67,11 @@ def build_settings(args: argparse.Namespace) -> Settings:
         "wake_threshold": args.wake_threshold,
         "end_of_turn_silence_ms": args.silence_ms,
         "earcon": False if args.no_earcon else None,
+        "llm_backend": args.llm,
+        "local_model": args.local_model,
+        "llm_model": args.model,
+        "llm_effort": args.effort,
+        "llm_fast_mode": True if args.fast else None,
     }
     return Settings(**{k: v for k, v in overrides.items() if v is not None})
 
@@ -75,6 +94,85 @@ def make_tts(settings: Settings) -> KokoroTTS:
     from tommy.tts.kokoro import KokoroTTS
 
     return KokoroTTS(models.KOKORO_REPO, voice=settings.tts_voice, speed=settings.tts_speed)
+
+
+def make_brain(settings: Settings, ctx: SkillContext) -> Brain:
+    from tommy.brain import Brain, LanguageModel
+    from tommy.skills import default_registry
+
+    registry = default_registry()
+    llm: LanguageModel
+    if settings.llm_backend == "local":
+        from tommy.brain.local import LocalBrain
+
+        llm = LocalBrain(
+            registry,
+            ctx,
+            model=settings.local_model,
+            host=settings.ollama_host,
+            conversation_timeout_s=settings.conversation_timeout_s,
+        )
+    else:
+        from tommy.brain.llm import ClaudeBrain
+
+        llm = ClaudeBrain(
+            registry,
+            ctx,
+            model=settings.llm_model,
+            effort=settings.llm_effort,
+            fast_mode=settings.llm_fast_mode,
+            conversation_timeout_s=settings.conversation_timeout_s,
+        )
+    return Brain(registry, ctx, llm)
+
+
+def brain_label(settings: Settings) -> str:
+    if settings.llm_backend == "local":
+        return f"{settings.local_model} via Ollama"
+    return f"{settings.llm_model}, effort {settings.llm_effort}"
+
+
+async def warm_up_brain(brain: Brain) -> None:
+    """Load the local model before the first command; ignore failures (reported later)."""
+    try:
+        await brain.warm_up()
+    except Exception as e:
+        log.warning("Couldn't load the language model yet: %s", e)
+
+
+async def text_mode(settings: Settings, dry_run: bool) -> None:
+    """Type commands; Tommy's reply is printed (not spoken). Real actions unless --dry-run."""
+    from tommy.skills.base import SkillContext
+
+    ctx = SkillContext(announce=lambda text: print(f"\ntommy> {text}"), dry_run=dry_run)
+    brain = make_brain(settings, ctx)
+    await warm_up_brain(brain)
+    print(f"Tommy text mode ({brain_label(settings)})"
+          f"{' [dry run]' if dry_run else ''}. Empty line to quit.")  # fmt: skip
+    while True:
+        line = (await asyncio.to_thread(input, "you> ")).strip()
+        if not line:
+            return
+        trace = TurnTrace()
+        trace.mark(Stage.STT_FINAL)
+        ctx.calls.clear()
+        print("tommy> ", end="", flush=True)
+        async for chunk in brain.respond(line, trace):
+            print(chunk, end="", flush=True)
+        timings = [f"{r.name}={r.duration_ms:.0f}ms" for r in _text_spans(trace)]
+        calls = ", ".join(f"{c.intent.value}{c.args}" for c in ctx.calls) or "none"
+        print(f"\n   [{trace.path.value}] actions: {calls}  {' '.join(timings)}")
+
+
+_TEXT_SPANS = (
+    SpanBudget(name="route", start=Stage.STT_FINAL, end=Stage.ROUTED, budget_ms=10),
+    SpanBudget(name="first_token", start=Stage.ROUTED, end=Stage.LLM_FIRST_TOKEN, budget_ms=500),
+    SpanBudget(name="action", start=Stage.STT_FINAL, end=Stage.ACTION_STARTED, budget_ms=500),
+)
+
+
+def _text_spans(trace: TurnTrace) -> list[SpanResult]:
+    return trace.check(_TEXT_SPANS)
 
 
 def timed(label: str, fn: Callable[[], object]) -> None:
@@ -100,7 +198,8 @@ async def say(settings: Settings, text: str, output_device: int | str | None) ->
 
 async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
     from tommy.audio.io import Microphone, Speaker
-    from tommy.pipeline import VoiceLoop
+    from tommy.pipeline import VoiceLoop, echo_responder
+    from tommy.skills.base import SkillContext
     from tommy.telemetry.turn_log import TurnLogger
     from tommy.vad.silero import SileroVAD
     from tommy.wakeword.openwakeword_detector import OpenWakeWordDetector
@@ -120,6 +219,17 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
 
     speaker = Speaker(tts.sample_rate, device=device(args.output_device))
     mic = Microphone(settings.sample_rate, settings.frame_samples, device=device(args.input_device))
+    ctx = SkillContext(dry_run=args.dry_run)
+    if args.echo:
+        responder = echo_responder
+    else:
+        brain = make_brain(settings, ctx)
+        t0 = time.perf_counter()
+        await warm_up_brain(brain)
+        log.info(
+            "warm up brain (%s): %.0f ms", brain_label(settings), (time.perf_counter() - t0) * 1000
+        )
+        responder = brain.respond
     loop = VoiceLoop(
         settings=settings,
         wake=wake,
@@ -127,8 +237,10 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         stt=stt,
         tts=tts,
         speaker=speaker,
+        responder=responder,
         on_turn=TurnLogger(models.REPO_ROOT / "logs" / "turns.jsonl", settings.budgets),
     )
+    ctx.announce = loop.announce
     phrase = settings.wake_model.split("_v")[0].replace("_", " ").title()
     log.info('Ready. Say "%s" (barge-in: %s). Ctrl+C to quit.', phrase, settings.barge_in)
     try:
@@ -144,6 +256,7 @@ def main(argv: list[str] | None = None) -> int:
         format="%(asctime)s.%(msecs)03d %(message)s",
         datefmt="%H:%M:%S",
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per Ollama request
 
     if args.list_devices:
         import sounddevice as sd
@@ -152,6 +265,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     settings = build_settings(args)
+    if args.text:
+        try:
+            asyncio.run(text_mode(settings, args.dry_run))
+        except (KeyboardInterrupt, EOFError):
+            print("\nBye.")
+        return 0
+
     missing = models.missing_files(settings.wake_model)
     if missing:
         names = ", ".join(p.name for p in missing)

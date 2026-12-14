@@ -32,7 +32,7 @@ Rules:
 |---|---|---|---|---|
 | 0 | Foundations | In progress | 2026-12-15 | — |
 | 1 | Voice loop MVP | In progress | 2026-12-15 | — |
-| 2 | Brain and core skills | Not started | — | — |
+| 2 | Brain and core skills | In progress | 2026-12-15 | — |
 | 3 | Quality and evals | Not started | — | — |
 | 4 | Agentic tasks and booking | Not started | — | — |
 | 5 | Memory and personalization | Not started | — | — |
@@ -41,6 +41,28 @@ Rules:
 ---
 
 ## Log
+
+### 2026-12-15 03:00 IST — Phase 2: local LLM (Qwen3.5 4B via Ollama) as the default brain
+- **Phase:** 2
+- **Type:** feat + decision (D5, ADR 0009)
+- **Summary:** Commands the fast path can't handle now go to a free model running on the Mac instead of the Claude API. Compared Gemma 4 E4B and Qwen3.5 4B on the eval set; chose Qwen (more accurate, half the memory). Claude stays available with `--llm claude`.
+- **How it works:** `LocalBrain` sends the conversation, the instructions and every skill as a tool to Ollama's chat API (thinking off, temperature 0, streaming). If the model calls a skill, the arguments are validated by the skill's pydantic model, the skill runs, and Tommy speaks the skill's own confirmation, so a command costs one model call. Invalid tool calls go back to the model once to be fixed. Plain answers stream straight to speech with markdown symbols stripped. The warm-up sends the real instructions so Ollama keeps them processed (first command ~0.2 s to read the prompt instead of ~5 s). The current time is added to the end of the newest message only, because small models read a leading timestamp back. `open_app` now opens a website when given one ("linkedin.com"). Eval scoring compares search queries by meaningful words and URLs without "https://" or "www".
+- **Tech used:** Ollama 0.40 (local model server, MLX runner on Apple Silicon) and its Python client; Qwen3.5 4B (nvfp4, 4.5B parameters); Gemma 4 E4B tested and rejected for memory use.
+- **Files:** `tommy/brain/local.py`, `tommy/brain/__init__.py` (LanguageModel interface), `tommy/app.py` (`--llm`, `--local-model`, warm-up), `tommy/config.py`, `tommy/skills/system.py`, `tommy/eval/scoring.py`, `evals/run_evals.py`, `tests/test_local_brain.py`, `docs/adr/0009-local-llm-qwen-via-ollama.md`, PLAN.md, README.md
+- **Metrics:** eval (85 cases): gemma4:e4b 72–74 correct, action p50 0.6 s / p95 2.2 s, 13 GB memory; **qwen3.5:4b 77 correct (90.6%), action p50 1.5 s / p95 2.5 s, 7.4 GB**. Fast path unchanged: 59/85, all correct. Tests 177 → 185.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** LLM-path latency above target (~1.5 s for a tool call); free weather source; "tell me a joke" refused; clarifying replies not always phrased as questions.
+
+### 2026-12-15 02:05 IST — Phase 2: brain, fast-path router and core skills
+- **Phase:** 2
+- **Type:** feat
+- **Summary:** Tommy now does things instead of repeating you. Common commands run through instant rules; everything else goes to Claude Opus 5.5, which picks a skill (tool) to run or answers. Skills: open/quit apps, volume, mute, timers, Spotify, YouTube, web search, open website.
+- **How it works:** transcript → `Brain.respond` → `route()` tries ordered regex rules on the normalized text. A match runs the skill directly (~1 ms) and Tommy says a short confirmation. No match → `ClaudeBrain` streams a request with every skill as a strict tool plus web search; tool calls are validated against the skill's pydantic model, run, and their results sent back until Claude replies; reply text streams straight into text-to-speech. History is append-only (cache-friendly) and resets after 3 min quiet; fast-path turns are added to it so "turn it up" follows "play coldplay". If Tommy's reply ends with "?", it listens again without the wake word. Timers announce themselves when Tommy is idle. Spotify plays via AppleScript; exact song/playlist IDs come from the Spotify Web API (client-credentials, keys in Keychain), otherwise it opens Spotify search. YouTube uses yt-dlp to find the top video and opens it in Chrome. `--text` mode lets you type commands; `--dry-run` records actions without doing them.
+- **Tech used:** Anthropic Python SDK (streaming, strict tools with eager input streaming, `effort: low`, prompt caching, server-side refusal fallback, `web_search_20260318`); pydantic (tool schemas + validation); AppleScript via `osascript` (Spotify, volume, quitting apps); `open -a` (apps, Chrome URLs); Spotify Web API (search); yt-dlp (YouTube lookup); macOS Keychain via `security` (secrets). Decision record: ADR 0008.
+- **Files:** `tommy/brain/`, `tommy/router/`, `tommy/skills/`, `tommy/secrets.py`, `tommy/eval/scoring.py`, `tommy/pipeline.py`, `tommy/app.py`, `tommy/config.py`, `evals/run_evals.py`, `tests/test_router.py`, `tests/test_skills.py`, `tests/test_brain.py`, `docs/adr/0008-brain-fast-path-plus-claude.md`
+- **Metrics:** router-only eval (85 cases, travel skipped): 59 handled on the fast path, 59/59 correct, ~1 ms. Full eval with Claude not run yet (needs sign-in, billed). Tests 38 → 177.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** sign in to Claude and run the full eval (exit: > 90% success); Spotify developer credentials; verify "play my liked songs"; tune the fast path from real-use logs.
 
 ### 2026-12-15 01:35 IST — Phase 1: voice loop on local models (echo mode)
 - **Phase:** 1

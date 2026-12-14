@@ -121,7 +121,7 @@ The fast path skips the LLM entirely, which saves 300–500 ms.
 | Wake word | openWakeWord, custom "Hey Tommy" + verifier on user's voice | Picovoice Porcupine | Decided — D4 |
 | VAD / end of turn | Silero VAD (bundled with openWakeWord) + silence-based endpointer | Smart-turn model next, to cut end-of-turn time | Implemented |
 | Speech-to-text | Local: Parakeet TDT 0.6B v2 on MLX (114 ms p50, 3.5% WER synthetic) | Whisper large-v3-turbo on MLX (10x slower); cloud only if local misses SLOs | Decided — D1 |
-| LLM | Claude Opus 5.5 (`claude-opus-5-5`), `low` effort, streaming, prompt caching, strict tools | Higher effort for booking agent | Proposed |
+| LLM | Local: Qwen3.5 4B via Ollama, free and offline (ADR 0009) | Claude Opus 5.5 with `--llm claude` (ADR 0008); gemma4:e4b (too much memory on 16 GB) | Decided — D5 |
 | Text-to-speech | Local: Kokoro-82M on MLX via mlx-audio (ADR 0006) | kokoro-onnx (CPU, 3x slower); cloud only if local misses SLOs | Decided — D1 |
 | Echo cancellation | Headphones (Phase 1), then Swift helper using macOS voice processing | — | Proposed |
 | macOS actions | `open -a`, AppleScript/JXA via `osascript`, `shortcuts run` | — | Proposed |
@@ -147,8 +147,8 @@ voice_ai/
 │   ├── wakeword/
 │   ├── stt/                # speech-to-text providers behind one interface
 │   ├── tts/                # text-to-speech providers behind one interface
-│   ├── router/             # fast-path rules + intent classifier
-│   ├── llm/                # Claude client, prompts, tool loop
+│   ├── router/             # fast-path rules
+│   ├── brain/              # fast path + Claude client, prompt, tool loop
 │   ├── skills/             # one module per skill, with schema + permission tier
 │   ├── agent/              # multi-step browser / booking agent
 │   ├── memory/             # SQLite: aliases, preferences, history
@@ -160,7 +160,7 @@ voice_ai/
 │   ├── record.py           # record your voice for each case
 │   ├── bench_stt.py        # STT accuracy + latency, Parakeet vs Whisper
 │   ├── e2e_synthetic.py    # full voice loop on real models, no mic
-│   └── run_evals.py        # Phase 3
+│   └── run_evals.py        # command accuracy + latency, router-only or with Claude
 ├── tests/
 └── docs/
     ├── design/             # design docs
@@ -204,14 +204,17 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
   end-of-turn waits 400 ms of silence (budget 300). STT 143 ms ✓, first audio 178 ms ✓.
 
 ### Phase 2 — Brain and core skills (~3 weeks)
-- [ ] Skill registry with typed schemas and permission tiers
-- [ ] Fast-path router (rules + lightweight classifier)
-- [ ] Claude tool-calling loop for the long tail
-- [ ] Skills: open/quit apps, volume, timers
-- [ ] Skills: music play / pause / next / play specific song or playlist
-- [ ] Skills: YouTube search and play in Chrome
-- [ ] Skills: web search and spoken answers
-- [ ] Clarifying questions on low confidence
+- [x] Skill registry with typed schemas and permission tiers
+- [x] Fast-path router: rules (59/85 eval commands, 0 wrong). Lightweight classifier deferred (ADR 0008)
+- [x] Claude tool-calling loop for the long tail (ADR 0008)
+- [x] Skills: open/quit apps, volume, timers
+- [x] Skills: music play / pause / next / play specific song or playlist (needs Spotify credentials for exact matches)
+- [x] Skills: YouTube search and play in Chrome
+- [x] Skills: web search and spoken answers (Claude web search)
+- [x] Clarifying questions on low confidence (Claude asks; Tommy listens again without the wake word)
+- [x] Local LLM (Qwen3.5 4B via Ollama) as the default; eval 77/85 (90.6%) (ADR 0009)
+- [ ] LLM-path latency: tool call takes ~1.5 s on Qwen (target p95 < 1.2 s end to end)
+- [ ] Free weather source, so weather is spoken instead of opening Google
 - **Exit:** > 90% task success on eval set; fast-path p95 < 500 ms.
 
 ### Phase 3 — Quality and evals (starts ~1 week into Phase 2, then ongoing)
@@ -275,6 +278,7 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 | D2 | Music service | Spotify / Apple Music | — | **Decided 2026-12-15: Spotify** |
 | D3 | Priority booking services | Flights, restaurants, movies, cabs, … | — | **Decided 2026-12-15: flights and hotels** |
 | D4 | Wake word engine | Porcupine / openWakeWord | — | **Decided 2026-12-15: openWakeWord** |
+| D5 | LLM for non-fast-path commands | Claude API (billed) / local model | — | **Decided 2026-12-15: local `qwen3.5:4b` via Ollama, Claude optional (ADR 0009)** |
 
 ---
 

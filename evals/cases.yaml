@@ -72,7 +72,7 @@ cases:
   - {id: web-003, text: "search the web for macbook reviews", intent: web.search, args: {query: macbook reviews}, tags: [fast-path]}
   - {id: web-004, text: "look up flutter vs react native", intent: web.search, args: {query: flutter vs react native}, tags: [fast-path]}
   - {id: web-005, text: "open youtube.com", intent: web.open_url, args: {url: youtube.com}, tags: [fast-path]}
-  - {id: web-006, text: "go to gmail", intent: web.open_url, args: {url: mail.google.com}, tags: [fast-path]}
+  - {id: web-006, text: "go to gmail", intent: web.open_url, args: {url: mail.google.com}, tags: [llm]}
   - {id: web-007, text: "open github", intent: web.open_url, args: {url: github.com}, tags: [llm]}
   - {id: web-008, text: "open my linkedin", intent: web.open_url, args: {url: linkedin.com}, tags: [llm]}
 

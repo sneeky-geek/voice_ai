@@ -109,6 +109,20 @@ class Settings(BaseModel):
     barge_in: BargeInMode = "wake_word"
     barge_in_min_speech_ms: int = 240
 
+    # ---- Brain ----
+    # local: a model on this Mac via Ollama (free, offline). claude: Claude API (billed).
+    llm_backend: Literal["local", "claude"] = "local"
+    local_model: str = "qwen3.5:4b"
+    ollama_host: str = "http://localhost:11434"
+    # Claude settings (used when llm_backend is "claude")
+    llm_model: str = "claude-opus-5-5"
+    # low = short thinking, fastest replies. Raise to medium if answers get worse.
+    llm_effort: Literal["low", "medium", "high"] = "low"
+    # Fast mode: up to ~2.5x faster output at 2x token price.
+    llm_fast_mode: bool = False
+    # Forget the conversation after this much quiet (follow-ups like "turn it up" need it).
+    conversation_timeout_s: float = 180.0
+
     budgets: tuple[SpanBudget, ...] = DEFAULT_BUDGETS
 
     @property
