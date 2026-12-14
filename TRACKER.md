@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** openWakeWord 0.6 (ONNX), Silero VAD v4 (ONNX), Parakeet TDT 0.6B v2 via parakeet-mlx, Whisper large-v3-turbo via mlx-whisper (benchmark only), Kokoro-82M via mlx-audio + misaki + spaCy, MLX (Apple GPU), sounddevice/PortAudio, asyncio, scipy (resampling for tests), pytest-asyncio.
 - **Files:** `tommy/pipeline.py`, `tommy/mlx_thread.py`, `tommy/models.py`, `tommy/audio/io.py`, `tommy/vad/` (`silero.py`, `endpointer.py`), `tommy/wakeword/openwakeword_detector.py`, `tommy/stt/` (`parakeet.py`, `whisper.py`), `tommy/tts/` (`kokoro.py`, `sentences.py`), `tommy/telemetry/turn_log.py`, `tommy/eval/metrics.py`, `tommy/app.py`, `scripts/download_models.py`, `evals/bench_stt.py`, `evals/e2e_synthetic.py`, `tests/` (endpointer, sentences, pipeline, metrics), `docs/adr/0006`, `docs/adr/0007`, `docs/design/wake-word-training.md`
 - **Metrics:** STT bench (100 synthetic cases): Parakeet WER 3.5%, p50 114 ms / p95 140 ms; Whisper WER 2.2%, p50 1115 ms. Kokoro first audio: 550 ms (ONNX CPU) → 178 ms (MLX + first-clause split). End-to-end synthetic (20 cases): wake word 20/20, WER 4.8%, end_of_turn 417 ms, stt 143 ms, first audio 178 ms, e2e p50 737 ms / p95 765 ms (budget 700). Speaker device adds ~46 ms not counted above. 38 tests pass.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** be87170 (pushed to main)
 - **Follow-ups:** First live run with the mic; train "Hey Tommy"; get end-of-turn under 300 ms; overnight false-trigger soak; echo cancellation; try Parakeet phrase boosting for names (Coldplay, Weeknd, Arijit).
 
 ### 2026-12-15 01:02 IST — Phase 0 scaffold: tooling, CI, ADRs, tracing, eval set
@@ -61,7 +61,7 @@ Rules:
 - **Tech used:** uv (env + deps + lockfile), hatchling (build), ruff (lint/format), mypy strict (types), pytest, pre-commit, GitHub Actions, pydantic (validation), PyYAML, numpy (audio frames), sounddevice + soundfile (mic recording / WAV).
 - **Files:** `pyproject.toml`, `uv.lock`, `.python-version`, `.gitignore`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, `README.md`, `tommy/` (`config.py`, `intents.py`, `app.py`, `telemetry/trace.py`, `audio/`, `wakeword/`, `stt/`, `tts/`, `eval/cases.py`), `evals/` (`cases.yaml`, `record.py`), `tests/`, `docs/adr/0000–0005`, `docs/design/latency-and-tracing.md`
 - **Metrics:** 14 tests pass; ruff, ruff format, mypy strict all clean.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 4640ee4 (pushed to main)
 - **Follow-ups:** Record eval audio; first push to GitHub and confirm CI passes; then Phase 1.
 
 ### 2026-12-15 00:52 IST — Decisions D1–D3: local speech, Spotify, flights + hotels
@@ -72,7 +72,7 @@ Rules:
 - **Tech used:** Parakeet or Whisper on MLX (STT, to be benchmarked in Phase 1), Kokoro (TTS), AppleScript + Spotify Web API (music).
 - **Files:** `PLAN.md` (§4 stack, §6 Phase 4, §9 decisions)
 - **Metrics:** n/a
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 4640ee4 (pushed to main)
 - **Follow-ups:** Decide D4 (wake word engine). Benchmark Parakeet vs Whisper latency/WER on the seed eval set.
 
 ### 2026-12-15 00:47 IST — Project plan and tracker created
@@ -83,5 +83,5 @@ Rules:
 - **Tech used:** Markdown only.
 - **Files:** `PLAN.md`, `TRACKER.md`
 - **Metrics:** n/a
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 4640ee4 (pushed to main)
 - **Follow-ups:** Resolve open decisions D1–D4 in PLAN.md §9; start Phase 0 scaffold.
