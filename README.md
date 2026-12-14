@@ -27,7 +27,8 @@ macOS will ask to allow microphone access for your terminal the first time.
 uv run tommy                       # wake word -> speak -> Tommy does it
 uv run tommy --barge-in speech     # interrupt by just talking (wear headphones)
 uv run tommy --voice bm_george     # different voice (am_michael, am_adam, af_heart, ...)
-uv run tommy --silence-ms 320      # end your turn sooner (may cut you off mid-pause)
+uv run tommy --turn silence        # fixed-silence turn ending instead of Smart Turn
+uv run tommy --silence-ms 600      # with --turn silence: wait longer before answering
 uv run tommy --say "Hello"         # speak a sentence and exit
 uv run tommy --list-devices        # microphones and speakers
 ```
@@ -63,16 +64,27 @@ uv run tommy --llm claude
 
 ### Spotify
 
-For exact Spotify matches ("play blinding lights" plays that song), create an app at
-developer.spotify.com and store its credentials in the macOS Keychain:
+To play songs, playlists and your Liked Songs, Tommy controls Spotify through the
+Spotify Web API, signed in as you. This needs **Spotify Premium** (Spotify's rule since
+February 2026). One-time setup, about 5 minutes:
 
-```bash
-security add-generic-password -U -s tommy -a spotify_client_id -w
-security add-generic-password -U -s tommy -a spotify_client_secret -w
-```
+1. Go to developer.spotify.com/dashboard, log in, and click **Create app**.
+   - Name: `Tommy`, any description.
+   - Redirect URI: `http://127.0.0.1:8765/callback` (click **Add**).
+   - Tick **Web API**, accept the terms, **Save**.
+2. Open the app's **Settings** and copy the **Client ID** (no secret needed).
+3. Save it in your Keychain (it asks for the value, so it stays out of shell history):
+   ```bash
+   security add-generic-password -U -s tommy -a spotify_client_id -w
+   ```
+4. Sign in once; your browser opens to approve Tommy:
+   ```bash
+   uv run tommy --spotify-login
+   ```
 
-(`-w` with no value prompts for it, so it doesn't end up in your shell history.)
-Without them, Tommy opens Spotify's search for what you asked.
+If Spotify says your account isn't registered for the app, add your Spotify email under
+the app's **User Management** and sign in again. Not connected: Tommy opens Spotify's
+search page and tells you to connect.
 
 ## Everyday commands
 
@@ -96,7 +108,7 @@ tommy/            the app
   pipeline.py     the voice loop state machine
   audio/          mic capture, speaker playback
   wakeword/       wake word (openWakeWord)
-  vad/            voice activity (Silero) + end-of-turn detection
+  vad/            voice activity (Silero) + end-of-turn detection (Smart Turn)
   stt/            speech-to-text (Parakeet / Whisper on MLX)
   tts/            text-to-speech (Kokoro on MLX)
   mlx_thread.py   keeps all GPU (MLX) work on one thread

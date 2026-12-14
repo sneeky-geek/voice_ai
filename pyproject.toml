@@ -7,6 +7,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "anthropic>=2.21.0",
     "en-core-web-sm",
+    "keyring>=25.7.0",
     "misaki[en]>=0.9.4",
     "mlx-audio>=0.6.10",
     "mlx-whisper>=0.4.3",
@@ -78,6 +79,8 @@ module = [
     "sounddevice",
     "soundfile",
     "openwakeword.*",
+    "onnxruntime",
+    "onnxruntime.*",
     "mlx.*",
     "mlx_whisper",
     "parakeet_mlx.*",

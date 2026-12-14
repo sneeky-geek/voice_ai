@@ -1,9 +1,10 @@
 """Spotify and YouTube skills.
 
-Spotify (ADR 0002): playback is controlled through the desktop app with AppleScript.
-Finding *what* to play ("blinding lights by the weeknd" -> a track URI) uses the
-Spotify Web API search endpoint with app-only credentials (client ID + secret, no
-user login). Without credentials Tommy falls back to opening Spotify's search page.
+Spotify (ADR 0002, ADR 0010): starting something ("blinding lights by the weeknd",
+"my liked songs", "some jazz") goes through the Spotify Web API signed in as the user
+(tommy/skills/spotify.py): search for it, then start it on this Mac's Spotify app.
+Pause / resume / next / previous use the desktop app's AppleScript (local, instant).
+Not signed in: Tommy opens Spotify's search page and says how to connect.
 
 YouTube: yt-dlp looks up the top search result (no API key), then Chrome opens it.
 """
@@ -11,20 +12,17 @@ YouTube: yt-dlp looks up the top search result (no API key), then Chrome opens i
 from __future__ import annotations
 
 import asyncio
-import base64
-import json
 import logging
-import time
+import random
 import urllib.parse
-import urllib.request
 from typing import Any, Literal
 
 from pydantic import Field
 
 from tommy.intents import Intent
-from tommy.secrets import get_secret
 from tommy.skills import macos
 from tommy.skills.base import NoArgs, Skill, SkillArgs, SkillContext, SkillResult
+from tommy.skills.spotify import SpotifyAPI, SpotifyError
 
 log = logging.getLogger(__name__)
 
@@ -37,62 +35,7 @@ async def _spotify(command: str) -> str:
     return await macos.osascript(f'tell application "{SPOTIFY}" to {command}')
 
 
-async def _spotify_play_uri(uri: str) -> None:
-    # Launching Spotify takes a moment; retry until it accepts the command.
-    for attempt in range(10):
-        try:
-            await _spotify(f"play track {macos.applescript_string(uri)}")
-            return
-        except macos.CommandError:
-            if attempt == 9:
-                raise
-            await asyncio.sleep(0.5)
-
-
-class SpotifySearch:
-    """Spotify Web API search with the client-credentials flow (app token, no user login)."""
-
-    _TOKEN_URL = "https://accounts.spotify.com/api/token"
-    _SEARCH_URL = "https://api.spotify.com/v1/search"
-
-    def __init__(self) -> None:
-        self._token: str | None = None
-        self._expires = 0.0
-
-    @staticmethod
-    def configured() -> bool:
-        return bool(get_secret("spotify_client_id") and get_secret("spotify_client_secret"))
-
-    def _get_token(self) -> str:
-        if self._token and time.time() < self._expires - 60:
-            return self._token
-        creds = f"{get_secret('spotify_client_id')}:{get_secret('spotify_client_secret')}"
-        req = urllib.request.Request(
-            self._TOKEN_URL,
-            data=b"grant_type=client_credentials",
-            headers={"Authorization": "Basic " + base64.b64encode(creds.encode()).decode()},
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            body = json.load(resp)
-        self._token = str(body["access_token"])
-        self._expires = time.time() + float(body["expires_in"])
-        return self._token
-
-    def _search(self, query: str, kind: str) -> dict[str, Any] | None:
-        params = urllib.parse.urlencode({"q": query, "type": kind, "limit": 1})
-        req = urllib.request.Request(
-            f"{self._SEARCH_URL}?{params}",
-            headers={"Authorization": f"Bearer {self._get_token()}"},
-        )
-        with urllib.request.urlopen(req, timeout=5) as resp:
-            items = json.load(resp)[f"{kind}s"]["items"]
-        return items[0] if items and items[0] else None
-
-    async def find(self, query: str, kind: str) -> dict[str, Any] | None:
-        return await asyncio.to_thread(self._search, query, kind)
-
-
-_search = SpotifySearch()
+_spotify_api = SpotifyAPI()
 
 
 class PlayArgs(SkillArgs):
@@ -106,35 +49,100 @@ class PlayArgs(SkillArgs):
     shuffle: bool | None = None
 
 
+async def _device() -> str | None:
+    """This Mac's Spotify player; launches the app and waits for it if needed."""
+    device = await asyncio.to_thread(_spotify_api.computer_device)
+    if device is None:
+        await macos.open_app(SPOTIFY)
+        for _ in range(20):  # the app registers with Spotify's servers within a few seconds
+            await asyncio.sleep(0.5)
+            device = await asyncio.to_thread(_spotify_api.computer_device)
+            if device:
+                break
+    return device
+
+
+async def _find(args: PlayArgs, kind: str) -> dict[str, Any] | None:
+    if args.artist:  # "Blinding Lights by The Weeknd" + artist "The Weeknd" -> "Blinding Lights"
+        suffix = f" by {args.artist}".lower()
+        if args.query.lower().endswith(suffix):
+            args = args.model_copy(update={"query": args.query[: -len(suffix)]})
+    if args.artist and kind == "track":
+        hit = await asyncio.to_thread(
+            _spotify_api.search, f"track:{args.query} artist:{args.artist}", "track"
+        )
+        if hit:
+            return hit
+    query = f"{args.query} {args.artist}" if args.artist else args.query
+    hit = await asyncio.to_thread(_spotify_api.search, query, kind)
+    if hit is None and kind != "track":
+        hit = await asyncio.to_thread(_spotify_api.search, query, "track")
+    return hit
+
+
+async def _play_liked(device: str, shuffle: bool | None) -> None:
+    try:
+        uid = await asyncio.to_thread(_spotify_api.user_id)
+        liked = f"spotify:user:{uid}:collection"
+        await asyncio.to_thread(_spotify_api.play, device, context_uri=liked, shuffle=shuffle)
+    except SpotifyError as e:
+        if e.status in (401, 403, 404) or e.reason == "NO_ACTIVE_DEVICE":
+            raise  # not signed in, no Premium or no player: the fallback would fail too
+        # Liked Songs not accepted as a context: queue the latest 50 liked songs instead.
+        uris = await asyncio.to_thread(_spotify_api.liked_track_uris)
+        if shuffle:
+            random.shuffle(uris)
+        await asyncio.to_thread(_spotify_api.play, device, uris=uris, shuffle=shuffle)
+
+
+def _spotify_error_speech(e: SpotifyError) -> str:
+    if e.reason == "PREMIUM_REQUIRED":
+        return "Spotify says playback control needs Premium on the signed-in account."
+    if e.status == 401:
+        return "I'm not signed in to Spotify any more. Run tommy dash dash spotify login."
+    if e.reason == "NO_ACTIVE_DEVICE" or e.status == 404:
+        return "Spotify isn't ready on this Mac. Open Spotify and try again."
+    return "Spotify didn't accept that. Try again in a moment."
+
+
 async def media_play(args: PlayArgs, ctx: SkillContext) -> SkillResult:
     kind = args.type or "track"
-    if kind == "library":
-        await _spotify(f"set shuffling to {'true' if args.shuffle else 'false'}")
-        await _spotify_play_uri("spotify:collection:tracks")
-        return SkillResult("Playing your liked songs.")
-
-    query = f"{args.query} {args.artist}" if args.artist else args.query
-    if not SpotifySearch.configured():
-        await macos.run("open", f"spotify:search:{urllib.parse.quote(query)}")
+    if not SpotifyAPI.configured():
+        query = f"{args.query} {args.artist}" if args.artist else args.query
+        target = "collection:tracks" if kind == "library" else f"search:{urllib.parse.quote(query)}"
+        await macos.run("open", f"spotify:{target}")
         return SkillResult(
-            f"I opened Spotify's search for {query}. Set up Spotify search to let me play it.",
+            "I opened Spotify, but I can't press play until you connect me to your account.",
             ok=False,
-            detail="Spotify Web API credentials missing (see README)",
+            detail="Spotify not connected: run `uv run tommy --spotify-login` (see README)",
         )
+    try:
+        device = await _device()
+        if device is None:
+            return SkillResult("Spotify isn't ready on this Mac. Open Spotify and try again.",
+                               ok=False)  # fmt: skip
+        if kind == "library":
+            await _play_liked(device, args.shuffle)
+            return SkillResult("Playing your liked songs.")
 
-    item = await _search.find(query, kind)
-    if item is None and kind != "track":
-        item = await _search.find(query, "track")
-    if item is None:
-        return SkillResult(f"I couldn't find {query} on Spotify.", ok=False)
+        item = await _find(args, kind)
+        if item is None:
+            return SkillResult(f"I couldn't find {args.query} on Spotify.", ok=False)
+        uri = str(item["uri"])
+        if item.get("type") == "track":
+            await asyncio.to_thread(_spotify_api.play, device, uris=[uri], shuffle=args.shuffle)
+        else:  # album, playlist or artist: play it as a context so it keeps going
+            await asyncio.to_thread(
+                _spotify_api.play, device, context_uri=uri, shuffle=args.shuffle
+            )
+    except SpotifyError as e:
+        log.warning("Spotify error: %s (%s)", e, e.reason)
+        return SkillResult(_spotify_error_speech(e), ok=False, detail=str(e))
 
-    if args.shuffle is not None:
-        await _spotify(f"set shuffling to {'true' if args.shuffle else 'false'}")
-    await _spotify_play_uri(str(item["uri"]))
-    name = str(item.get("name", query))
+    name = str(item.get("name", args.query))
     artists = item.get("artists") or []
     by = f" by {artists[0]['name']}" if item.get("type") in ("track", "album") and artists else ""
-    return SkillResult(f"Playing {name}{by}.", detail=str(item["uri"]))
+    return SkillResult(f"Playing {name}{by}.", detail=uri)
 
 
 async def media_pause(args: NoArgs, ctx: SkillContext) -> SkillResult:

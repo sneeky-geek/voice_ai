@@ -103,6 +103,18 @@ def parse_duration(text: str) -> int | None:
 
 Rule = Callable[[str], Route | None]
 _RULES: list[Rule] = []
+# Fixed phrases ("pause", "turn it up", "skip it") mean the same thing whatever was said
+# before, so they stay on the fast path even when they contain "it" or "that".
+_CONTEXT_FREE: set[Rule] = set()
+
+# Words that point back at earlier conversation ("play the song", "open it", "do that
+# again"). Only the LLM knows what they refer to, because it has the conversation history.
+_REFERENCE = re.compile(
+    r"\b(?:it|that|this|these|those|them|again|same|another|one more|the other"
+    r"|the (?:first|second|third|fourth|fifth|last|next|previous|top)\b"
+    r"|the (?:song|track|video|playlist|album|one|movie|show|app|site|website|link|page)"
+    r"(?=$| (?:again|you|i|we|from before|from earlier|before|earlier|last time)\b))\b"
+)
 
 
 def rule(fn: Rule) -> Rule:
@@ -116,6 +128,7 @@ def _exact(intent: Intent, *phrases: str, **args: Any) -> Rule:
     def match(t: str) -> Route | None:
         return Route(intent, dict(args)) if pattern.match(t) else None
 
+    _CONTEXT_FREE.add(match)
     return rule(match)
 
 
@@ -237,7 +250,11 @@ def play(t: str) -> Route | None:
         return None
     q = m.group("q")
     shuffle = m.group("shuffle") == "shuffle"
-    if re.fullmatch(r"(?:my )?(?:liked songs|library|favorites|favourites)", q):
+    if re.fullmatch(
+        r"(?:my )?(?:(?:liked|saved|favou?rite) (?:songs|tracks|music)|library|music library"
+        r"|favou?rites|likes)",
+        q,
+    ):
         args: dict[str, Any] = {"query": "liked songs", "type": "library"}
         if shuffle:
             args["shuffle"] = True
@@ -260,7 +277,10 @@ def route(text: str) -> Route | None:
     t = normalize(text)
     if not t:
         return None
+    refers_back = bool(_REFERENCE.search(t))
     for r in _RULES:
+        if refers_back and r not in _CONTEXT_FREE:
+            continue
         if (result := r(t)) is not None:
             return result
     return None

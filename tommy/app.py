@@ -40,13 +40,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--voice", help="Kokoro voice, e.g. am_michael, am_adam, af_heart, bm_george")
     p.add_argument("--wake-model", help="wake word model name in models/openwakeword/")
     p.add_argument("--wake-threshold", type=float, help="wake word score threshold (0-1)")
-    p.add_argument("--silence-ms", type=int, help="silence that ends your turn")
+    p.add_argument("--turn", choices=["smart", "silence"], help="how Tommy detects you're done")
+    p.add_argument("--silence-ms", type=int, help="silence that ends your turn (--turn silence)")
     p.add_argument("--no-earcon", action="store_true", help="no beep on wake word")
     p.add_argument("--input-device", help="microphone name or index")
     p.add_argument("--output-device", help="speaker name or index")
     p.add_argument("--say", metavar="TEXT", help="speak TEXT and exit")
     p.add_argument("--list-devices", action="store_true", help="list audio devices and exit")
     p.add_argument("--text", action="store_true", help="type commands instead of speaking")
+    p.add_argument("--spotify-login", action="store_true", help="connect Tommy to your Spotify")
     p.add_argument("--dry-run", action="store_true", help="decide actions but don't run them")
     p.add_argument("--echo", action="store_true", help="repeat what was heard (no brain)")
     p.add_argument("--llm", choices=["local", "claude"], help="local model (free) or Claude")
@@ -66,6 +68,7 @@ def build_settings(args: argparse.Namespace) -> Settings:
         "wake_model": args.wake_model,
         "wake_threshold": args.wake_threshold,
         "end_of_turn_silence_ms": args.silence_ms,
+        "turn_detection": args.turn or ("silence" if args.silence_ms else None),
         "earcon": False if args.no_earcon else None,
         "llm_backend": args.llm,
         "local_model": args.local_model,
@@ -212,6 +215,12 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         threshold=settings.wake_threshold,
     )
     vad = SileroVAD(models.SILERO_VAD)
+    turn_model = None
+    if settings.turn_detection == "smart":
+        from tommy.vad.smart_turn import SmartTurn
+
+        turn_model = SmartTurn(models.SMART_TURN)
+        timed("warm up Smart Turn", turn_model.warm_up)
     stt = make_stt(settings)
     tts = make_tts(settings)
     timed(f"warm up STT ({stt.name})", stt.warm_up)
@@ -231,6 +240,7 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         )
         responder = brain.respond
     loop = VoiceLoop(
+        turn_model=turn_model,
         settings=settings,
         wake=wake,
         vad=vad,
@@ -249,6 +259,21 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         speaker.close()
 
 
+def spotify_login() -> int:
+    from tommy.secrets import get_secret
+    from tommy.skills import spotify
+
+    client_id = get_secret(spotify.CLIENT_ID_KEY)
+    if not client_id:
+        print(
+            "First create a Spotify app and save its Client ID (see README, 'Spotify'):\n"
+            "  security add-generic-password -U -s tommy -a spotify_client_id -w"
+        )
+        return 1
+    spotify.login(client_id)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     logging.basicConfig(
@@ -263,6 +288,9 @@ def main(argv: list[str] | None = None) -> int:
 
         print(sd.query_devices())
         return 0
+
+    if args.spotify_login:
+        return spotify_login()
 
     settings = build_settings(args)
     if args.text:

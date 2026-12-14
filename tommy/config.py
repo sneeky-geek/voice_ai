@@ -86,7 +86,19 @@ class Settings(BaseModel):
 
     # ---- Voice activity / end of turn ----
     vad_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    # Silence after speech that ends the turn. Lower = snappier but may cut you off mid-pause.
+    # How Tommy decides you've finished speaking:
+    #   smart:   at each short pause, the Smart Turn model judges from your voice whether
+    #            you're done; mid-sentence pauses keep it listening. Then, if the words
+    #            end on "from", "and", "the"…, it waits a little longer for the rest.
+    #   silence: a fixed silence (end_of_turn_silence_ms) ends the turn.
+    turn_detection: Literal["smart", "silence"] = "smart"
+    turn_pause_ms: int = 240  # first check after this much silence
+    turn_recheck_ms: int = 400  # check again this often while the pause lasts
+    turn_max_silence_ms: int = 2000  # end the turn after this much silence regardless
+    turn_complete_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    turn_hold_ms: int = 1500  # extra wait when the words sound unfinished
+    turn_max_holds: int = 2
+    # Silence mode only: silence after speech that ends the turn.
     end_of_turn_silence_ms: int = 400
     # Give up if no speech starts within this time after the wake word.
     no_speech_timeout_ms: int = 5000
@@ -121,7 +133,7 @@ class Settings(BaseModel):
     # Fast mode: up to ~2.5x faster output at 2x token price.
     llm_fast_mode: bool = False
     # Forget the conversation after this much quiet (follow-ups like "turn it up" need it).
-    conversation_timeout_s: float = 180.0
+    conversation_timeout_s: float = 300.0
 
     budgets: tuple[SpanBudget, ...] = DEFAULT_BUDGETS
 

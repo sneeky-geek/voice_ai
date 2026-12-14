@@ -1,6 +1,7 @@
 """Download every local model Tommy needs: uv run python scripts/download_models.py
 
 - openWakeWord feature models, Silero VAD and the stand-in "hey jarvis" wake word
+- Smart Turn v3 end-of-turn model (8 MB)
 - Kokoro text-to-speech (MLX) from Hugging Face (~350 MB)
 - Parakeet and Whisper speech-to-text models from Hugging Face (~1.2 GB + ~1.6 GB)
 
@@ -24,7 +25,12 @@ def main() -> int:
 
     download_models(model_names=["hey_jarvis_v0.1"], target_directory=str(models.OWW_DIR))
 
-    from huggingface_hub import snapshot_download
+    from huggingface_hub import hf_hub_download, snapshot_download
+
+    print(f"Smart Turn end-of-turn model: {models.SMART_TURN_FILE}")
+    hf_hub_download(
+        models.SMART_TURN_REPO, models.SMART_TURN_FILE, local_dir=models.SMART_TURN.parent
+    )
 
     repos = [models.KOKORO_REPO]
     if not args.skip_stt:

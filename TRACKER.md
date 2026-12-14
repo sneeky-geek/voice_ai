@@ -42,6 +42,28 @@ Rules:
 
 ## Log
 
+### 2026-12-15 03:50 IST — Fix: Tommy cut users off mid-sentence and ignored earlier requests
+- **Phase:** 2 (also closes a Phase 1 follow-up: end of turn under 300 ms)
+- **Type:** fix
+- **Summary:** Real-use logs showed "Play…" heard as "Played" (cut off at a short pause) and "Play the song" sent to Spotify as a search for "the song" (no context). Tommy now decides when you've finished like a person does, and anything referring back to earlier conversation goes to the language model, which has the history.
+- **How it works:** *Turn-taking:* at the first 240 ms pause, Smart Turn v3 judges from your voice whether you're done. Done: the turn ends. Not done: keep listening, re-ask every 400 ms, end after 2 s of silence regardless. After transcribing, if the words end on "from", "the", "and", "um", a bare "play"…, Tommy listens up to 1.5 s more (max twice) and joins the rest; audio during transcription is kept, and if you stay quiet it reuses the transcript instead of re-running speech-to-text. *Context:* the fast-path rules now skip commands with back-references ("it", "that", "again", "the song", "the first one"…) unless they're fixed phrases like "turn it up" or "skip it"; those go to the LLM with the conversation history, which now lasts 5 minutes instead of 3. Also: "Blinding Lights by The Weeknd" + artist "The Weeknd" is tidied before searching Spotify.
+- **Tech used:** Smart Turn v3.2 (Pipecat, BSD-2; Whisper Tiny encoder + classifier, 8 MB int8 ONNX) on ONNX Runtime CPU (~14 ms); Whisper feature extractor from `transformers` (already installed); regex word check.
+- **Files:** `tommy/vad/smart_turn.py`, `tommy/vad/turn_text.py`, `tommy/vad/endpointer.py`, `tommy/pipeline.py`, `tommy/config.py`, `tommy/app.py` (`--turn`), `tommy/models.py`, `scripts/download_models.py`, `tommy/router/rules.py`, `tommy/skills/media.py`, `evals/e2e_synthetic.py` (`--turn`), tests, `docs/adr/0011-smart-turn-taking.md`, PLAN.md, README.md
+- **Metrics:** synthetic end-to-end (20 commands, real models): end of turn p50 417 → **281 ms** (budget 300 ✓), p95 418 → 368 ms; e2e p50 752 → **583 ms**, p95 840 → 765 ms; transcripts unchanged. Router eval still 59/85 fast, 0 wrong. Tests 197 → 223.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** confirm on the user's real voice (pauses, "um"s); tune `turn_hold_ms` / threshold from logs.
+
+### 2026-12-15 03:22 IST — Fix: Spotify opened but never started playback
+- **Phase:** 2
+- **Type:** fix
+- **Summary:** Tommy could open Spotify, its search page and Liked Songs, but nothing played. Tommy now signs in to the user's Spotify (Premium) through the Web API and starts songs, albums, playlists, artists and Liked Songs on the Mac's Spotify app.
+- **How it works:** Tested on the Mac: AppleScript plays a song only when given its ID, and Spotify ignores Liked Songs from AppleScript entirely. Now `uv run tommy --spotify-login` runs the OAuth PKCE flow once (browser approval, one-shot callback server on 127.0.0.1:8765, refresh token saved in the Keychain). "Play X" searches the Web API (track + artist filters when an artist is named) and calls "start playback" on this Mac's Spotify device: a song by ID, or an album/playlist/artist as a context so it continues. Liked Songs plays the user's collection, falling back to the 50 newest liked songs. If Spotify isn't running it's launched and Tommy waits for it to come online. Errors are spoken plainly (not signed in, no Premium, Spotify not ready). "Play my favourite songs" / "saved tracks" / "library" now count as Liked Songs.
+- **Tech used:** Spotify Web API (search, devices, start playback, shuffle, saved tracks); OAuth 2.0 authorization code with PKCE (no client secret); `keyring` (writes the Keychain through the Security framework rather than a command line other processes could read); Python's http.server for the one-shot redirect; AppleScript kept for pause/next.
+- **Files:** `tommy/skills/spotify.py` (new), `tommy/skills/media.py`, `tommy/secrets.py`, `tommy/app.py` (`--spotify-login`), `tommy/router/rules.py`, `tests/test_spotify.py`, `tests/test_router.py`, `docs/adr/0010-spotify-web-api-playback.md`, README.md, PLAN.md
+- **Metrics:** tests 185 → 197. Real playback not yet verified on the user's account (needs their sign-in).
+- **Commit / PR:** not committed yet
+- **Follow-ups:** user creates the Spotify app and runs `--spotify-login`; verify songs, a playlist and Liked Songs play.
+
 ### 2026-12-15 03:00 IST — Phase 2: local LLM (Qwen3.5 4B via Ollama) as the default brain
 - **Phase:** 2
 - **Type:** feat + decision (D5, ADR 0009)

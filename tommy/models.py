@@ -12,6 +12,9 @@ OWW_DIR = MODELS_DIR / "openwakeword"
 OWW_MELSPEC = OWW_DIR / "melspectrogram.onnx"
 OWW_EMBEDDING = OWW_DIR / "embedding_model.onnx"
 SILERO_VAD = OWW_DIR / "silero_vad.onnx"
+SMART_TURN_REPO = "pipecat-ai/smart-turn-v3"
+SMART_TURN_FILE = "smart-turn-v3.2-cpu.onnx"
+SMART_TURN = MODELS_DIR / "smart_turn" / SMART_TURN_FILE
 
 # Speech-to-text and text-to-speech models are fetched from Hugging Face into its cache
 # (~/.cache/huggingface).
@@ -29,6 +32,7 @@ def missing_files(wake_model: str) -> list[Path]:
         OWW_MELSPEC,
         OWW_EMBEDDING,
         SILERO_VAD,
+        SMART_TURN,
         wake_model_path(wake_model),
     ]
     return [p for p in required if not p.exists()]

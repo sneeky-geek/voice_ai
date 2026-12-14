@@ -106,3 +106,37 @@ def test_query_scoring_ignores_filler_but_not_meaning() -> None:
     assert not is_correct(case, Prediction(Intent.PLAY, {"query": "jazz"}))
     other = EvalCase(id="mus-998", text="x", intent=Intent.PLAY, args={"query": "dune trailer"})
     assert not is_correct(other, Prediction(Intent.PLAY, {"query": "dune"}))
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["play my liked songs", "play my favourite songs", "play my saved tracks", "play my library"],
+)
+def test_liked_songs_phrasings(text: str) -> None:
+    r = route(text)
+    assert r is not None and r.args.get("type") == "library"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["play the song", "play it again", "open that", "play that one", "open the site",
+     "search for it on youtube", "play the same thing", "close it", "play another one",
+     "play the first one", "open the second result"],
+)  # fmt: skip
+def test_references_to_earlier_conversation_go_to_the_llm(text: str) -> None:
+    assert route(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "intent"),
+    [("turn it up", Intent.VOLUME_CHANGE), ("skip it", Intent.NEXT), ("stop it", Intent.PAUSE),
+     ("cancel that", Intent.CANCEL)],
+)  # fmt: skip
+def test_fixed_phrases_with_it_stay_fast(text: str, intent: Intent) -> None:
+    r = route(text)
+    assert r is not None and r.intent is intent
+
+
+def test_the_album_with_a_name_is_not_a_reference() -> None:
+    r = route("play the album after hours")
+    assert r is not None and r.args == {"query": "after hours", "type": "album"}

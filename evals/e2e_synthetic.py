@@ -54,8 +54,8 @@ def silence(seconds: float) -> AudioFrame:
     return np.zeros(int(16_000 * seconds), dtype=np.int16)
 
 
-async def run(limit: int, wake_phrase: str) -> None:
-    settings = Settings(earcon=False)
+async def run(limit: int, wake_phrase: str, turn: str = "smart") -> None:
+    settings = Settings(earcon=False, turn_detection=turn)
     tts = make_tts(settings)
     stt = make_stt(settings)
     stt.warm_up()
@@ -69,6 +69,12 @@ async def run(limit: int, wake_phrase: str) -> None:
     from tommy.eval.cases import load_cases
 
     cases = load_cases()[:limit]
+    turn_model = None
+    if settings.turn_detection == "smart":
+        from tommy.vad.smart_turn import SmartTurn
+
+        turn_model = SmartTurn(models.SMART_TURN)
+        turn_model.warm_up()
     turns: list[TurnRecord] = []
     loop = VoiceLoop(
         settings=settings,
@@ -82,6 +88,7 @@ async def run(limit: int, wake_phrase: str) -> None:
         stt=stt,
         tts=tts,
         speaker=TimingSpeaker(),
+        turn_model=turn_model,
         on_turn=turns.append,
     )
 
@@ -126,8 +133,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--limit", type=int, default=12)
     parser.add_argument("--wake-phrase", default="Hey Jarvis")
+    parser.add_argument("--turn", choices=["smart", "silence"], default="smart")
     args = parser.parse_args()
-    asyncio.run(run(args.limit, args.wake_phrase))
+    asyncio.run(run(args.limit, args.wake_phrase, args.turn))
     return 0
 
 

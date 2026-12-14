@@ -1,3 +1,5 @@
+from typing import Any
+
 from tommy.vad.endpointer import Endpointer, EndpointEvent, EndpointKind
 
 FRAME_MS = 80
@@ -14,7 +16,7 @@ def feed(ep: Endpointer, probs: list[float]) -> list[tuple[int, EndpointEvent]]:
     return events
 
 
-def make(**kw: int) -> Endpointer:
+def make(**kw: Any) -> Endpointer:
     return Endpointer(frame_ms=FRAME_MS, min_speech_ms=160, silence_ms=400, **kw)
 
 
@@ -52,3 +54,68 @@ def test_reset_starts_fresh() -> None:
     assert ep.in_speech
     ep.reset()
     assert not ep.in_speech
+
+
+# ---------------------------------------------------------------- smart turn mode
+
+
+def first_end(events: list[tuple[int, EndpointEvent]]) -> int | None:
+    return next((i for i, ev in events if ev.kind is EndpointKind.TURN_ENDED), None)
+
+
+def smart(answers: list[float]) -> tuple[Endpointer, list[int]]:
+    """Endpointer whose model returns `answers` in order; records when it was asked."""
+    asked: list[int] = []
+
+    def turn_complete() -> float:
+        asked.append(len(asked))
+        return answers[min(len(asked) - 1, len(answers) - 1)]
+
+    ep = Endpointer(
+        frame_ms=FRAME_MS, min_speech_ms=160, turn_complete=turn_complete,
+        pause_ms=240, recheck_ms=400, max_silence_ms=2000,
+    )  # fmt: skip
+    return ep, asked
+
+
+def test_finished_sentence_ends_at_first_short_pause() -> None:
+    ep, asked = smart([0.95])
+    events = feed(ep, [SPEECH] * 10 + [SILENCE] * 3)  # 240 ms pause
+    assert [ev.kind for _, ev in events][-1] is EndpointKind.TURN_ENDED
+    assert events[-1][0] == 12 and len(asked) == 1
+
+
+def test_mid_sentence_pause_keeps_listening_and_rechecks() -> None:
+    ep, asked = smart([0.1, 0.2, 0.9])
+    events = feed(ep, [SPEECH] * 10 + [SILENCE] * 15)
+    # asked at 240 ms (frame 12), 640 ms (17), 1040 ms (22) -> ends on the third answer
+    assert first_end(events) == 22 and len(asked) == 3
+
+
+def test_user_carries_on_after_pause() -> None:
+    ep, _ = smart([0.1])
+    events = feed(ep, [SPEECH] * 10 + [SILENCE] * 4 + [SPEECH] * 6)
+    assert [ev.kind for _, ev in events] == [EndpointKind.SPEECH_STARTED]
+
+
+def test_long_silence_ends_turn_even_if_model_says_unfinished() -> None:
+    ep, _ = smart([0.0])
+    events = feed(ep, [SPEECH] * 10 + [SILENCE] * 30)
+    assert first_end(events) == 10 + 25 - 1  # 2000 ms = 25 frames of silence
+
+
+def test_hold_waits_for_more_then_gives_up() -> None:
+    ep, _ = smart([0.95])
+    feed(ep, [SPEECH] * 10 + [SILENCE] * 3)
+    ep.hold(800)  # 10 frames
+    events = feed(ep, [SILENCE] * 12)
+    assert first_end(events) == 9
+
+
+def test_hold_then_user_continues_uses_normal_turn_end() -> None:
+    ep, asked = smart([0.95])
+    feed(ep, [SPEECH] * 10 + [SILENCE] * 3)
+    ep.hold(800)
+    events = feed(ep, [SILENCE] * 2 + [SPEECH] * 5 + [SILENCE] * 3)
+    assert first_end(events) == 9
+    assert len(asked) == 2

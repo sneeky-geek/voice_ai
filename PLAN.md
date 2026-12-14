@@ -119,13 +119,13 @@ The fast path skips the LLM entirely, which saves 300–500 ms.
 | Language | Python 3.12, asyncio, `uv` | Swift for the menu bar shell (Phase 6) | Proposed |
 | Pipeline framework | Own asyncio state machine (ADR 0007) | Pipecat | Decided |
 | Wake word | openWakeWord, custom "Hey Tommy" + verifier on user's voice | Picovoice Porcupine | Decided — D4 |
-| VAD / end of turn | Silero VAD (bundled with openWakeWord) + silence-based endpointer | Smart-turn model next, to cut end-of-turn time | Implemented |
+| VAD / end of turn | Silero VAD + Smart Turn v3 (audio end-of-turn model) + word check for unfinished sentences (ADR 0011) | Fixed silence (`--turn silence`) | Implemented |
 | Speech-to-text | Local: Parakeet TDT 0.6B v2 on MLX (114 ms p50, 3.5% WER synthetic) | Whisper large-v3-turbo on MLX (10x slower); cloud only if local misses SLOs | Decided — D1 |
 | LLM | Local: Qwen3.5 4B via Ollama, free and offline (ADR 0009) | Claude Opus 5.5 with `--llm claude` (ADR 0008); gemma4:e4b (too much memory on 16 GB) | Decided — D5 |
 | Text-to-speech | Local: Kokoro-82M on MLX via mlx-audio (ADR 0006) | kokoro-onnx (CPU, 3x slower); cloud only if local misses SLOs | Decided — D1 |
 | Echo cancellation | Headphones (Phase 1), then Swift helper using macOS voice processing | — | Proposed |
 | macOS actions | `open -a`, AppleScript/JXA via `osascript`, `shortcuts run` | — | Proposed |
-| Music | Spotify: AppleScript to the desktop app for playback; Spotify Web API for search (playback control via API needs Premium) | — | Decided — D2 |
+| Music | Spotify Web API signed in as the user (OAuth PKCE) to find and start music on the Mac's Spotify app; AppleScript for pause/next (ADR 0010). Needs Premium. | Clicking Play through macOS Accessibility (free accounts) | Decided — D2 |
 | Browser automation | Playwright on a persistent Chrome profile | Claude computer use | Proposed |
 | Storage | SQLite | — | Proposed |
 | Secrets | macOS Keychain | `.env` for local dev only, never committed | Proposed |
@@ -196,7 +196,7 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - [x] Per-stage timing traces, logged to `logs/turns.jsonl`
 - [x] End-to-end test on real models without a mic (`evals/e2e_synthetic.py`)
 - [ ] First live run with your mic; tune thresholds
-- [ ] Cut end-of-turn time below 300 ms (smart-turn model or tuned silence)
+- [x] Cut end-of-turn time below 300 ms: Smart Turn v3, p50 281 ms (ADR 0011)
 - [ ] Overnight false-trigger soak test
 - [ ] Echo cancellation (Swift helper) so "just talk" barge-in works on speakers
 - **Exit:** echo-path p95 end of speech → first audio < 700 ms; false triggers < 1 per 8 h.
@@ -208,7 +208,8 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - [x] Fast-path router: rules (59/85 eval commands, 0 wrong). Lightweight classifier deferred (ADR 0008)
 - [x] Claude tool-calling loop for the long tail (ADR 0008)
 - [x] Skills: open/quit apps, volume, timers
-- [x] Skills: music play / pause / next / play specific song or playlist (needs Spotify credentials for exact matches)
+- [x] Skills: music play / pause / next / play specific song or playlist
+- [x] Spotify playback fix: Web API sign-in (`--spotify-login`), Liked Songs (ADR 0010)
 - [x] Skills: YouTube search and play in Chrome
 - [x] Skills: web search and spoken answers (Claude web search)
 - [x] Clarifying questions on low confidence (Claude asks; Tommy listens again without the wake word)

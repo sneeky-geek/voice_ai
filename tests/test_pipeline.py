@@ -205,3 +205,97 @@ async def test_barge_in_off_ignores_wake_word_while_speaking() -> None:
     await feed(loop, [WAKE], start=100)
     assert speaker.stopped == 0
     assert loop.state is State.SPEAKING
+
+
+# ---------------------------------------------------------------- smart turn-taking
+
+
+class FakeTurnModel:
+    def __init__(self, prob: float) -> None:
+        self.prob = prob
+        self.calls = 0
+
+    def complete_probability(self, audio: AudioFrame) -> float:
+        self.calls += 1
+        return self.prob
+
+
+class ScriptedSTT(FakeSTT):
+    """Returns the given transcripts in order (the last one repeats)."""
+
+    def __init__(self, *texts: str) -> None:
+        super().__init__(texts[0])
+        self.texts = list(texts)
+        self.calls = 0
+
+    def transcribe(self, audio: AudioFrame) -> Transcript:
+        self.calls += 1
+        return Transcript(self.texts[min(self.calls - 1, len(self.texts) - 1)])
+
+
+def make_smart(
+    speaker: FakeSpeaker, stt: FakeSTT, model: FakeTurnModel
+) -> tuple[VoiceLoop, list[TurnRecord]]:
+    turns: list[TurnRecord] = []
+    loop = VoiceLoop(
+        settings=Settings(earcon=False),
+        wake=FakeWake(),
+        vad=FakeVAD(),
+        stt=stt,
+        tts=FakeTTS(),
+        speaker=speaker,
+        turn_model=model,
+        on_turn=turns.append,
+    )
+    return loop, turns
+
+
+async def until(loop: VoiceLoop, state: State) -> None:
+    for _ in range(200):
+        if loop.state is state:
+            return
+        await asyncio.sleep(0.005)
+    raise AssertionError(f"never reached {state}, stuck in {loop.state}")
+
+
+@pytest.mark.asyncio
+async def test_finished_sentence_ends_turn_at_short_pause() -> None:
+    model = FakeTurnModel(0.95)
+    loop, turns = make_smart(FakeSpeaker(), FakeSTT(), model)
+    await feed(loop, [WAKE] + [SPEECH] * 5 + [SILENCE] * 3)  # 240 ms pause
+    assert state_of(loop) is not State.LISTENING
+    assert model.calls == 1
+    await settle(loop)
+    assert turns[0].transcript == "play coldplay"
+
+
+@pytest.mark.asyncio
+async def test_mid_sentence_pause_keeps_listening() -> None:
+    loop, _ = make_smart(FakeSpeaker(), FakeSTT(), FakeTurnModel(0.1))
+    await feed(loop, [WAKE] + [SPEECH] * 5 + [SILENCE] * 6)  # 480 ms, model says "not done"
+    assert state_of(loop) is State.LISTENING
+
+
+@pytest.mark.asyncio
+async def test_unfinished_words_wait_for_the_rest() -> None:
+    stt = ScriptedSTT("Play the song from", "Play the song from Interstellar.")
+    loop, turns = make_smart(FakeSpeaker(), stt, FakeTurnModel(0.95))
+    await feed(loop, [WAKE] + [SPEECH] * 5 + [SILENCE] * 3)
+    await until(loop, State.LISTENING)  # transcript ended on "from": listen again
+    assert turns == []
+    await feed(loop, [SPEECH] * 4 + [SILENCE] * 3, start=20)
+    await settle(loop)
+    assert [t.transcript for t in turns] == ["Play the song from Interstellar."]
+    assert turns[0].holds == 1 and stt.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_unfinished_words_then_silence_uses_what_was_said() -> None:
+    stt = ScriptedSTT("Play the song from")
+    loop, turns = make_smart(FakeSpeaker(), stt, FakeTurnModel(0.95))
+    await feed(loop, [WAKE] + [SPEECH] * 5 + [SILENCE] * 3)
+    await until(loop, State.LISTENING)
+    await feed(loop, [SILENCE] * 20, start=20)  # hold is 1500 ms = 19 frames
+    await settle(loop)
+    assert [t.transcript for t in turns] == ["Play the song from"]
+    assert stt.calls == 1  # the quiet hold didn't re-transcribe
