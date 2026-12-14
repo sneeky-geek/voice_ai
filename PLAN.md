@@ -5,7 +5,7 @@
 
 | Field | Value |
 |---|---|
-| Status | Phase 0 in progress |
+| Status | Phase 0 wrapping up (voice recordings pending); Phase 1 in progress |
 | Owner | sneeky-geek |
 | Created | 2026-12-15 |
 | Target machine | MacBook, Apple M3, macOS 26 |
@@ -117,12 +117,12 @@ The fast path skips the LLM entirely, which saves 300–500 ms.
 | Layer | Choice (default) | Fallback / alternative | Status |
 |---|---|---|---|
 | Language | Python 3.12, asyncio, `uv` | Swift for the menu bar shell (Phase 6) | Proposed |
-| Pipeline framework | Pipecat | Custom asyncio pipeline | Proposed |
+| Pipeline framework | Own asyncio state machine (ADR 0007) | Pipecat | Decided |
 | Wake word | openWakeWord, custom "Hey Tommy" + verifier on user's voice | Picovoice Porcupine | Decided — D4 |
-| VAD / end of turn | Silero VAD + smart-turn model | Silero only | Proposed |
-| Speech-to-text | Local: Parakeet or Whisper on MLX (Apple Silicon GPU) | Cloud (Deepgram) only if local misses SLOs | Decided — D1 |
+| VAD / end of turn | Silero VAD (bundled with openWakeWord) + silence-based endpointer | Smart-turn model next, to cut end-of-turn time | Implemented |
+| Speech-to-text | Local: Parakeet TDT 0.6B v2 on MLX (114 ms p50, 3.5% WER synthetic) | Whisper large-v3-turbo on MLX (10x slower); cloud only if local misses SLOs | Decided — D1 |
 | LLM | Claude Opus 5.5 (`claude-opus-5-5`), `low` effort, streaming, prompt caching, strict tools | Higher effort for booking agent | Proposed |
-| Text-to-speech | Local: Kokoro | Cloud (Cartesia / ElevenLabs) only if local misses SLOs | Decided — D1 |
+| Text-to-speech | Local: Kokoro-82M on MLX via mlx-audio (ADR 0006) | kokoro-onnx (CPU, 3x slower); cloud only if local misses SLOs | Decided — D1 |
 | Echo cancellation | Headphones (Phase 1), then Swift helper using macOS voice processing | — | Proposed |
 | macOS actions | `open -a`, AppleScript/JXA via `osascript`, `shortcuts run` | — | Proposed |
 | Music | Spotify: AppleScript to the desktop app for playback; Spotify Web API for search (playback control via API needs Premium) | — | Decided — D2 |
@@ -158,6 +158,8 @@ voice_ai/
 │   ├── audio/              # recorded commands (gitignored: personal voice data)
 │   ├── cases.yaml          # utterance → expected intent / action
 │   ├── record.py           # record your voice for each case
+│   ├── bench_stt.py        # STT accuracy + latency, Parakeet vs Whisper
+│   ├── e2e_synthetic.py    # full voice loop on real models, no mic
 │   └── run_evals.py        # Phase 3
 ├── tests/
 └── docs/
@@ -184,14 +186,22 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - **Exit:** CI green on `main`; eval set checked in; open decisions resolved.
 
 ### Phase 1 — Voice loop MVP (~2 weeks)
-- [ ] Mic capture and playback
-- [ ] Wake word "Hey Tommy"
-- [ ] VAD + end-of-turn detection
-- [ ] Streaming speech-to-text
-- [ ] Streaming text-to-speech (echo mode: Tommy repeats what you said)
-- [ ] Barge-in (interrupt Tommy by speaking)
-- [ ] Per-stage timing traces
+- [x] Mic capture and playback (`tommy/audio/io.py`)
+- [x] Wake word engine wired up, using stand-in "Hey Jarvis"
+- [ ] Train custom "Hey Tommy" model + verifier on your voice (`docs/design/wake-word-training.md`)
+- [x] VAD + end-of-turn detection (Silero + silence endpointer)
+- [x] Local speech-to-text, Parakeet vs Whisper benchmarked (`evals/bench_stt.py`)
+- [x] Text-to-speech streamed by sentence/clause (echo mode: Tommy repeats what you said)
+- [x] Barge-in: say the wake word (speakers) or just talk (headphones)
+- [x] Per-stage timing traces, logged to `logs/turns.jsonl`
+- [x] End-to-end test on real models without a mic (`evals/e2e_synthetic.py`)
+- [ ] First live run with your mic; tune thresholds
+- [ ] Cut end-of-turn time below 300 ms (smart-turn model or tuned silence)
+- [ ] Overnight false-trigger soak test
+- [ ] Echo cancellation (Swift helper) so "just talk" barge-in works on speakers
 - **Exit:** echo-path p95 end of speech → first audio < 700 ms; false triggers < 1 per 8 h.
+- **Status (synthetic, 20 cases):** e2e p50 737 ms / p95 765 ms. Over budget only because
+  end-of-turn waits 400 ms of silence (budget 300). STT 143 ms ✓, first audio 178 ms ✓.
 
 ### Phase 2 — Brain and core skills (~3 weeks)
 - [ ] Skill registry with typed schemas and permission tiers

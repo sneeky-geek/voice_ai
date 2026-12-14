@@ -31,7 +31,7 @@ Rules:
 | Phase | Name | Status | Started | Completed |
 |---|---|---|---|---|
 | 0 | Foundations | In progress | 2026-12-15 | — |
-| 1 | Voice loop MVP | Not started | — | — |
+| 1 | Voice loop MVP | In progress | 2026-12-15 | — |
 | 2 | Brain and core skills | Not started | — | — |
 | 3 | Quality and evals | Not started | — | — |
 | 4 | Agentic tasks and booking | Not started | — | — |
@@ -41,6 +41,17 @@ Rules:
 ---
 
 ## Log
+
+### 2026-12-15 01:35 IST — Phase 1: voice loop on local models (echo mode)
+- **Phase:** 1
+- **Type:** feat / perf / decision
+- **Summary:** Tommy now listens for a wake word, records until you stop talking, transcribes locally, and speaks back what it heard, with barge-in and per-stage latency traces. Parakeet chosen over Whisper (10x faster). TTS moved from ONNX/CPU to MLX/GPU (3x faster; ADR 0006). Own asyncio pipeline instead of Pipecat (ADR 0007). Lockfile restricted to macOS so openWakeWord 0.6 resolves.
+- **How it works:** The mic delivers 80 ms frames (16 kHz) from PortAudio's audio thread into an asyncio queue. A state machine (`tommy/pipeline.py`) moves IDLE → LISTENING → THINKING → SPEAKING. In IDLE, openWakeWord scores each frame; a hit plays a beep and starts LISTENING. Silero VAD scores each frame; the endpointer ends the turn after 400 ms of silence and back-dates "user stopped" to the last voiced frame. The utterance goes to Parakeet; the reply text streams into Kokoro, split at the first clause and then by sentence so audio starts early; the speaker pulls audio from a thread-safe buffer that `stop_now()` clears instantly for barge-in. All MLX calls run on one dedicated thread, because MLX GPU streams are per-thread. Each turn writes a JSON trace to `logs/turns.jsonl`.
+- **Tech used:** openWakeWord 0.6 (ONNX), Silero VAD v4 (ONNX), Parakeet TDT 0.6B v2 via parakeet-mlx, Whisper large-v3-turbo via mlx-whisper (benchmark only), Kokoro-82M via mlx-audio + misaki + spaCy, MLX (Apple GPU), sounddevice/PortAudio, asyncio, scipy (resampling for tests), pytest-asyncio.
+- **Files:** `tommy/pipeline.py`, `tommy/mlx_thread.py`, `tommy/models.py`, `tommy/audio/io.py`, `tommy/vad/` (`silero.py`, `endpointer.py`), `tommy/wakeword/openwakeword_detector.py`, `tommy/stt/` (`parakeet.py`, `whisper.py`), `tommy/tts/` (`kokoro.py`, `sentences.py`), `tommy/telemetry/turn_log.py`, `tommy/eval/metrics.py`, `tommy/app.py`, `scripts/download_models.py`, `evals/bench_stt.py`, `evals/e2e_synthetic.py`, `tests/` (endpointer, sentences, pipeline, metrics), `docs/adr/0006`, `docs/adr/0007`, `docs/design/wake-word-training.md`
+- **Metrics:** STT bench (100 synthetic cases): Parakeet WER 3.5%, p50 114 ms / p95 140 ms; Whisper WER 2.2%, p50 1115 ms. Kokoro first audio: 550 ms (ONNX CPU) → 178 ms (MLX + first-clause split). End-to-end synthetic (20 cases): wake word 20/20, WER 4.8%, end_of_turn 417 ms, stt 143 ms, first audio 178 ms, e2e p50 737 ms / p95 765 ms (budget 700). Speaker device adds ~46 ms not counted above. 38 tests pass.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** First live run with the mic; train "Hey Tommy"; get end-of-turn under 300 ms; overnight false-trigger soak; echo cancellation; try Parakeet phrase boosting for names (Coldplay, Weeknd, Arijit).
 
 ### 2026-12-15 01:02 IST — Phase 0 scaffold: tooling, CI, ADRs, tracing, eval set
 - **Phase:** 0

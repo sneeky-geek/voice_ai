@@ -1,0 +1,207 @@
+"""Voice loop state machine, tested with fake models and a fake speaker (no audio hardware)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+
+import numpy as np
+import pytest
+
+from tommy.audio import AudioFrame
+from tommy.config import Settings
+from tommy.pipeline import State, TurnRecord, VoiceLoop
+from tommy.stt import Transcript
+from tommy.telemetry.trace import Stage, TurnPath
+from tommy.wakeword import WakeEvent
+
+# Frame "content" is encoded in the first sample so fakes know what they're hearing.
+WAKE, SPEECH, SILENCE = 1, 2, 0
+
+
+def frame(kind: int) -> AudioFrame:
+    f = np.zeros(1280, dtype=np.int16)
+    f[0] = kind
+    return f
+
+
+class FakeWake:
+    def process(self, f: AudioFrame) -> WakeEvent | None:
+        return WakeEvent("hey_tommy", 0.9, 0) if f[0] == WAKE else None
+
+    def reset(self) -> None:
+        pass
+
+
+class FakeVAD:
+    def speech_prob(self, f: AudioFrame) -> float:
+        return 0.9 if f[0] in (SPEECH, WAKE) else 0.0
+
+    def reset(self) -> None:
+        pass
+
+
+class FakeSTT:
+    name = "fake"
+
+    def __init__(self, text: str = "play coldplay") -> None:
+        self.text = text
+
+    def transcribe(self, audio: AudioFrame) -> Transcript:
+        return Transcript(self.text)
+
+    def warm_up(self) -> None:
+        pass
+
+
+class FakeTTS:
+    sample_rate = 24_000
+
+    async def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
+        async for _ in text:
+            yield np.ones(2400, dtype=np.int16)
+
+    def warm_up(self) -> None:
+        pass
+
+
+class FakeSpeaker:
+    sample_rate = 24_000
+
+    def __init__(self, hold: bool = False) -> None:
+        self.played: list[AudioFrame] = []
+        self.stopped = 0
+        self.hold = hold  # keep "playing" until stop_now (to test barge-in)
+        self._done = asyncio.Event()
+        self._first: int | None = None
+
+    def play(self, audio: AudioFrame) -> None:
+        self.played.append(audio)
+        self._first = self._first or 123
+        if not self.hold:
+            self._done.set()
+
+    def stop_now(self) -> None:
+        self.stopped += 1
+        self._done.set()
+
+    def take_first_played_ns(self) -> int | None:
+        ts, self._first = self._first, None
+        return ts
+
+    async def wait_until_done(self) -> None:
+        await self._done.wait()
+        self._done = asyncio.Event()
+
+
+def make_loop(
+    speaker: FakeSpeaker, stt: FakeSTT | None = None, **settings: object
+) -> tuple[VoiceLoop, list[TurnRecord]]:
+    turns: list[TurnRecord] = []
+    loop = VoiceLoop(
+        settings=Settings(earcon=False, **settings),
+        wake=FakeWake(),
+        vad=FakeVAD(),
+        stt=stt or FakeSTT(),
+        tts=FakeTTS(),
+        speaker=speaker,
+        on_turn=turns.append,
+    )
+    return loop, turns
+
+
+async def feed(loop: VoiceLoop, kinds: list[int], start: int = 0) -> None:
+    for i, kind in enumerate(kinds, start):
+        loop.process_frame(frame(kind), captured_ns=i * 80_000_000)
+        await asyncio.sleep(0)  # let the background task make progress
+
+
+def state_of(loop: VoiceLoop) -> State:
+    """Read state through a call so mypy doesn't narrow it across awaits."""
+    return loop.state
+
+
+async def settle(loop: VoiceLoop) -> None:
+    for _ in range(50):
+        if loop.state is State.IDLE:
+            return
+        await asyncio.sleep(0.01)
+
+
+@pytest.mark.asyncio
+async def test_full_turn_echoes_transcript() -> None:
+    speaker = FakeSpeaker()
+    loop, turns = make_loop(speaker)
+    await feed(loop, [SILENCE, WAKE] + [SPEECH] * 5 + [SILENCE] * 5)
+    await settle(loop)
+
+    assert loop.state is State.IDLE
+    [turn] = turns
+    assert turn.outcome == "ok"
+    assert turn.transcript == "play coldplay"
+    assert turn.response == "You said: play coldplay"
+    assert turn.trace.path is TurnPath.ECHO
+    for stage in (Stage.WAKE_DETECTED, Stage.USER_STOPPED, Stage.STT_FINAL, Stage.ROUTED):
+        assert stage in turn.trace.marks_ns
+    assert len(speaker.played) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_speech_after_wake_returns_to_idle() -> None:
+    loop, turns = make_loop(FakeSpeaker(), no_speech_timeout_ms=400)
+    await feed(loop, [WAKE] + [SILENCE] * 6)
+    assert loop.state is State.IDLE
+    assert turns[0].outcome == "no_speech"
+
+
+@pytest.mark.asyncio
+async def test_empty_transcript_is_not_spoken() -> None:
+    speaker = FakeSpeaker()
+    loop, turns = make_loop(speaker, stt=FakeSTT(text=""))
+    await feed(loop, [WAKE] + [SPEECH] * 3 + [SILENCE] * 5)
+    await settle(loop)
+    assert turns[0].outcome == "empty_transcript"
+    assert speaker.played == []
+
+
+@pytest.mark.asyncio
+async def test_wake_word_barge_in_interrupts_and_listens_again() -> None:
+    speaker = FakeSpeaker(hold=True)
+    loop, turns = make_loop(speaker, barge_in="wake_word")
+    await feed(loop, [WAKE] + [SPEECH] * 3 + [SILENCE] * 5)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert loop.state is State.SPEAKING
+
+    await feed(loop, [SILENCE, WAKE], start=100)
+    await asyncio.sleep(0.01)
+    assert speaker.stopped == 1
+    assert state_of(loop) is State.LISTENING
+    assert turns[0].interrupted
+
+
+@pytest.mark.asyncio
+async def test_speech_barge_in() -> None:
+    speaker = FakeSpeaker(hold=True)
+    loop, _ = make_loop(speaker, barge_in="speech")
+    await feed(loop, [WAKE] + [SPEECH] * 3 + [SILENCE] * 5)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert loop.state is State.SPEAKING
+
+    await feed(loop, [SPEECH] * 3, start=100)
+    await asyncio.sleep(0.01)
+    assert speaker.stopped == 1
+    assert state_of(loop) is State.LISTENING
+
+
+@pytest.mark.asyncio
+async def test_barge_in_off_ignores_wake_word_while_speaking() -> None:
+    speaker = FakeSpeaker(hold=True)
+    loop, _ = make_loop(speaker, barge_in="off")
+    await feed(loop, [WAKE] + [SPEECH] * 3 + [SILENCE] * 5)
+    for _ in range(20):
+        await asyncio.sleep(0)
+    await feed(loop, [WAKE], start=100)
+    assert speaker.stopped == 0
+    assert loop.state is State.SPEAKING

@@ -1,0 +1,53 @@
+"""Kokoro-82M text-to-speech on Apple Silicon via MLX (mlx-audio).
+
+Runs on the M3 GPU: ~110-240 ms per short sentence, about 3x faster than the
+ONNX/CPU build (see ADR 0006). Text is turned into phonemes by misaki (with
+spaCy's small English model), then Kokoro generates 24 kHz audio.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+
+import numpy as np
+from mlx_audio.tts.utils import load
+
+from tommy.audio import AudioFrame
+from tommy.mlx_thread import on_mlx_thread
+from tommy.tts.sentences import SentenceBuffer
+
+
+class KokoroTTS:
+    sample_rate = 24_000  # Kokoro's native output rate
+
+    @on_mlx_thread
+    def __init__(self, repo: str, *, voice: str, speed: float = 1.0) -> None:
+        self._model = load(repo)
+        self._voice = voice
+        self._speed = speed
+        # Kokoro voices are prefixed by accent: a* = American, b* = British English.
+        self._lang = "b" if voice.startswith("b") else "a"
+
+    @on_mlx_thread
+    def speak_sentence(self, text: str) -> AudioFrame:
+        parts = [
+            np.asarray(result.audio, dtype=np.float32)
+            for result in self._model.generate(
+                text=text, voice=self._voice, speed=self._speed, lang_code=self._lang
+            )
+        ]
+        audio = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+        samples: AudioFrame = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        return samples
+
+    async def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
+        buffer = SentenceBuffer()
+        async for chunk in text:
+            for sentence in buffer.push(chunk):
+                yield await asyncio.to_thread(self.speak_sentence, sentence)
+        for sentence in buffer.flush():
+            yield await asyncio.to_thread(self.speak_sentence, sentence)
+
+    def warm_up(self) -> None:
+        self.speak_sentence("Ready.")

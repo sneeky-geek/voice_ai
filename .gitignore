@@ -21,6 +21,9 @@ htmlcov/
 models/
 evals/audio/*.wav
 
+# Runtime logs (per-turn traces)
+logs/
+
 # macOS / editors
 .DS_Store
 .idea/

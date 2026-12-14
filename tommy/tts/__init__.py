@@ -1,4 +1,4 @@
-"""Text-to-speech interface. Implementation: local Kokoro (ADR 0001)."""
+"""Text-to-speech interface (ADR 0001: local Kokoro)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ class TextToSpeech(Protocol):
     def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
         """Stream text chunks in (e.g. LLM tokens), stream audio out.
 
-        Implementations should start emitting audio as soon as the first sentence
-        is complete, not after all the text has arrived.
+        Audio for the first sentence is emitted as soon as that sentence is
+        complete, not after all the text has arrived.
         """
         ...
+
+    def warm_up(self) -> None: ...

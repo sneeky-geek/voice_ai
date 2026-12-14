@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
+from tommy import models
 from tommy.telemetry.trace import SpanBudget, Stage, TurnPath
 
 DEFAULT_BUDGETS: tuple[SpanBudget, ...] = (
@@ -30,6 +33,13 @@ DEFAULT_BUDGETS: tuple[SpanBudget, ...] = (
         budget_ms=150,
         paths=frozenset({TurnPath.LLM}),
     ),
+    SpanBudget(
+        name="tts_first_audio_echo",
+        start=Stage.ROUTED,
+        end=Stage.TTS_FIRST_AUDIO,
+        budget_ms=200,
+        paths=frozenset({TurnPath.ECHO}),
+    ),
     # End-to-end targets (p95 SLOs).
     SpanBudget(
         name="e2e_fast",
@@ -45,20 +55,59 @@ DEFAULT_BUDGETS: tuple[SpanBudget, ...] = (
         budget_ms=1200,
         paths=frozenset({TurnPath.LLM}),
     ),
+    SpanBudget(
+        name="e2e_echo",
+        start=Stage.USER_STOPPED,
+        end=Stage.TTS_FIRST_AUDIO,
+        budget_ms=700,
+        paths=frozenset({TurnPath.ECHO}),
+    ),
 )
+
+SttBackend = Literal["parakeet", "whisper"]
+BargeInMode = Literal["wake_word", "speech", "off"]
 
 
 class Settings(BaseModel):
     model_config = ConfigDict(frozen=True)
 
-    # Audio: 16 kHz mono int16 is what openWakeWord, Silero VAD and the STT models expect.
+    # ---- Audio ----
+    # 16 kHz mono int16 is what openWakeWord, Silero VAD and the STT models expect.
     sample_rate: int = 16_000
-    # openWakeWord processes 80 ms frames (1280 samples at 16 kHz).
+    # openWakeWord processes 80 ms frames (1280 samples at 16 kHz); everything uses this size.
     frame_ms: int = 80
+    earcon: bool = True  # short beep when the wake word is heard
 
-    wake_word: str = "hey_tommy"
-    # Score above which a frame counts as the wake word. Tuned in Phase 1 soak tests.
+    # ---- Wake word ----
+    # Stand-in until the custom "hey_tommy" model is trained (docs/design/wake-word-training.md).
+    wake_model: str = "hey_jarvis_v0.1"
+    # Score above which a frame counts as the wake word. Tuned in soak tests.
     wake_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+
+    # ---- Voice activity / end of turn ----
+    vad_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Silence after speech that ends the turn. Lower = snappier but may cut you off mid-pause.
+    end_of_turn_silence_ms: int = 400
+    # Give up if no speech starts within this time after the wake word.
+    no_speech_timeout_ms: int = 5000
+    # Hard cap on one utterance.
+    max_utterance_ms: int = 15_000
+
+    # ---- Speech-to-text ----
+    stt_backend: SttBackend = "parakeet"
+    parakeet_repo: str = models.PARAKEET_REPO
+    whisper_repo: str = models.WHISPER_REPO
+
+    # ---- Text-to-speech ----
+    tts_voice: str = "am_michael"
+    tts_speed: float = Field(default=1.0, gt=0.5, lt=2.0)
+
+    # ---- Barge-in (interrupting Tommy while it speaks) ----
+    # wake_word: say "Hey Tommy" to interrupt. Works on laptop speakers.
+    # speech:    any speech interrupts. Use with headphones, or Tommy interrupts itself.
+    # off:       no interruption.
+    barge_in: BargeInMode = "wake_word"
+    barge_in_min_speech_ms: int = 240
 
     budgets: tuple[SpanBudget, ...] = DEFAULT_BUDGETS
 

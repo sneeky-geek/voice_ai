@@ -5,9 +5,17 @@ description = "Tommy: a low-latency, local-first voice assistant for macOS"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "en-core-web-sm",
+    "misaki[en]>=0.9.4",
+    "mlx-audio>=0.6.10",
+    "mlx-whisper>=0.4.3",
     "numpy>=2.0",
+    "onnxruntime>=1.32.0",
+    "openwakeword>=0.6",
+    "parakeet-mlx>=0.8.1",
     "pydantic>=2.9",
     "pyyaml>=6.0",
+    "scipy>=1.18.1",
     "sounddevice>=0.5",
     "soundfile>=0.12",
 ]
@@ -20,9 +28,17 @@ dev = [
     "mypy>=1.13",
     "pre-commit>=4.0",
     "pytest>=8.3",
+    "pytest-asyncio>=1.5.0",
     "ruff>=0.8",
     "types-PyYAML>=6.0",
 ]
+
+[tool.uv]
+# Tommy is macOS-only (MLX, AppleScript); resolve the lockfile for macOS only.
+environments = ["sys_platform == 'darwin'"]
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
 [build-system]
 requires = ["hatchling"]
@@ -52,13 +68,23 @@ select = [
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["tommy", "tests", "evals"]
+files = ["tommy", "tests", "evals", "scripts"]
 
 [[tool.mypy.overrides]]
-module = ["sounddevice", "soundfile"]
+module = [
+    "sounddevice",
+    "soundfile",
+    "openwakeword.*",
+    "mlx.*",
+    "mlx_whisper",
+    "parakeet_mlx.*",
+    "mlx_audio.*",
+    "huggingface_hub",
+]
 ignore_missing_imports = true
 
 # ---------- Tests ----------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
 addopts = "-q"

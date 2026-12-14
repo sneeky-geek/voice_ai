@@ -37,6 +37,7 @@ class TurnPath(StrEnum):
 
     FAST = "fast"  # deterministic router -> skill, no LLM
     LLM = "llm"  # Claude with tools
+    ECHO = "echo"  # Phase 1: Tommy repeats what it heard
     UNKNOWN = "unknown"  # not routed yet
 
 
