@@ -1,0 +1,125 @@
+# Seed eval set: spoken commands -> expected intent + arguments.
+# Intents are defined in tommy/intents.py. Record audio with: uv run python evals/record.py
+# Every command Tommy gets wrong in daily use should be added here.
+#
+# Tags: fast-path (router should handle without LLM), llm (needs the LLM),
+#       ambiguous (Tommy should ask a clarifying question), tier2 (needs confirmation)
+
+cases:
+  # ---------- System ----------
+  - {id: sys-001, text: "open chrome", intent: system.open_app, args: {app: Google Chrome}, tags: [fast-path]}
+  - {id: sys-002, text: "open google chrome", intent: system.open_app, args: {app: Google Chrome}, tags: [fast-path]}
+  - {id: sys-003, text: "launch spotify", intent: system.open_app, args: {app: Spotify}, tags: [fast-path]}
+  - {id: sys-004, text: "open safari", intent: system.open_app, args: {app: Safari}, tags: [fast-path]}
+  - {id: sys-005, text: "open vs code", intent: system.open_app, args: {app: Visual Studio Code}, tags: [fast-path]}
+  - {id: sys-006, text: "open finder", intent: system.open_app, args: {app: Finder}, tags: [fast-path]}
+  - {id: sys-007, text: "open system settings", intent: system.open_app, args: {app: System Settings}, tags: [fast-path]}
+  - {id: sys-008, text: "can you open notes for me", intent: system.open_app, args: {app: Notes}, tags: [fast-path]}
+  - {id: sys-009, text: "quit chrome", intent: system.quit_app, args: {app: Google Chrome}, tags: [fast-path]}
+  - {id: sys-010, text: "close spotify", intent: system.quit_app, args: {app: Spotify}, tags: [fast-path]}
+  - {id: sys-011, text: "volume up", intent: system.volume_change, args: {direction: up}, tags: [fast-path]}
+  - {id: sys-012, text: "turn the volume down", intent: system.volume_change, args: {direction: down}, tags: [fast-path]}
+  - {id: sys-013, text: "set volume to 30 percent", intent: system.volume_set, args: {level: 30}, tags: [fast-path]}
+  - {id: sys-014, text: "max volume", intent: system.volume_set, args: {level: 100}, tags: [fast-path]}
+  - {id: sys-015, text: "mute", intent: system.mute, args: {muted: true}, tags: [fast-path]}
+  - {id: sys-016, text: "unmute", intent: system.mute, args: {muted: false}, tags: [fast-path]}
+  - {id: sys-017, text: "make it a bit louder", intent: system.volume_change, args: {direction: up}, tags: [llm]}
+  - {id: sys-018, text: "set a timer for 10 minutes", intent: timer.set, args: {seconds: 600}, tags: [fast-path]}
+  - {id: sys-019, text: "timer for 25 minutes", intent: timer.set, args: {seconds: 1500}, tags: [fast-path]}
+  - {id: sys-020, text: "set a timer for 30 seconds", intent: timer.set, args: {seconds: 30}, tags: [fast-path]}
+  - {id: sys-021, text: "set a timer for one hour", intent: timer.set, args: {seconds: 3600}, tags: [fast-path]}
+
+  # ---------- Music (Spotify) ----------
+  - {id: mus-001, text: "play blinding lights by the weeknd", intent: media.play, args: {query: blinding lights, artist: the weeknd}, tags: [fast-path]}
+  - {id: mus-002, text: "play shape of you", intent: media.play, args: {query: shape of you}, tags: [fast-path]}
+  - {id: mus-003, text: "play coldplay", intent: media.play, args: {query: coldplay}, tags: [fast-path]}
+  - {id: mus-004, text: "play arijit singh songs", intent: media.play, args: {query: arijit singh}, tags: [fast-path]}
+  - {id: mus-005, text: "play the album after hours", intent: media.play, args: {query: after hours, type: album}, tags: [fast-path]}
+  - {id: mus-006, text: "play my liked songs", intent: media.play, args: {query: liked songs, type: library}, tags: [fast-path]}
+  - {id: mus-007, text: "shuffle my liked songs", intent: media.play, args: {query: liked songs, type: library, shuffle: true}, tags: [fast-path]}
+  - {id: mus-008, text: "play some lo-fi music", intent: media.play, args: {query: lo-fi, type: playlist}, tags: [llm]}
+  - {id: mus-009, text: "play something relaxing", intent: media.play, args: {query: relaxing, type: playlist}, tags: [llm]}
+  - {id: mus-010, text: "put on some workout music", intent: media.play, args: {query: workout, type: playlist}, tags: [llm]}
+  - {id: mus-011, text: "play the new taylor swift album", intent: media.play, args: {query: taylor swift latest album, type: album}, tags: [llm]}
+  - {id: mus-012, text: "pause", intent: media.pause, tags: [fast-path]}
+  - {id: mus-013, text: "pause the music", intent: media.pause, tags: [fast-path]}
+  - {id: mus-014, text: "stop the music", intent: media.pause, tags: [fast-path]}
+  - {id: mus-015, text: "resume", intent: media.resume, tags: [fast-path]}
+  - {id: mus-016, text: "continue playing", intent: media.resume, tags: [fast-path]}
+  - {id: mus-017, text: "next song", intent: media.next, tags: [fast-path]}
+  - {id: mus-018, text: "skip this", intent: media.next, tags: [fast-path]}
+  - {id: mus-019, text: "skip", intent: media.next, tags: [fast-path]}
+  - {id: mus-020, text: "previous song", intent: media.previous, tags: [fast-path]}
+  - {id: mus-021, text: "go back to the last song", intent: media.previous, tags: [fast-path]}
+  - {id: mus-022, text: "play that song from the movie interstellar", intent: media.play, args: {query: interstellar soundtrack}, tags: [llm]}
+
+  # ---------- YouTube ----------
+  - {id: yt-001, text: "search youtube for how to make pasta", intent: media.youtube_search, args: {query: how to make pasta}, tags: [fast-path]}
+  - {id: yt-002, text: "search youtube for python tutorials", intent: media.youtube_search, args: {query: python tutorials}, tags: [fast-path]}
+  - {id: yt-003, text: "youtube search f1 highlights", intent: media.youtube_search, args: {query: f1 highlights}, tags: [fast-path]}
+  - {id: yt-004, text: "search for guitar lessons on youtube", intent: media.youtube_search, args: {query: guitar lessons}, tags: [fast-path]}
+  - {id: yt-005, text: "show me cat videos on youtube", intent: media.youtube_search, args: {query: cat videos}, tags: [fast-path]}
+  - {id: yt-006, text: "play despacito on youtube", intent: media.youtube_play, args: {query: despacito}, tags: [fast-path]}
+  - {id: yt-007, text: "play lofi hip hop radio on youtube", intent: media.youtube_play, args: {query: lofi hip hop radio}, tags: [fast-path]}
+  - {id: yt-008, text: "play the dune trailer on youtube", intent: media.youtube_play, args: {query: dune trailer}, tags: [fast-path]}
+  - {id: yt-009, text: "play the latest mkbhd video", intent: media.youtube_play, args: {query: mkbhd latest}, tags: [llm]}
+  - {id: yt-010, text: "find the iphone 18 review on youtube", intent: media.youtube_search, args: {query: iphone 18 review}, tags: [fast-path]}
+  - {id: yt-011, text: "i want to watch yesterday's cricket highlights", intent: media.youtube_play, args: {query: cricket highlights yesterday}, tags: [llm]}
+
+  # ---------- Web ----------
+  - {id: web-001, text: "search google for best laptops 2026", intent: web.search, args: {query: best laptops 2026}, tags: [fast-path]}
+  - {id: web-002, text: "google best pizza near me", intent: web.search, args: {query: best pizza near me}, tags: [fast-path]}
+  - {id: web-003, text: "search the web for macbook reviews", intent: web.search, args: {query: macbook reviews}, tags: [fast-path]}
+  - {id: web-004, text: "look up flutter vs react native", intent: web.search, args: {query: flutter vs react native}, tags: [fast-path]}
+  - {id: web-005, text: "open youtube.com", intent: web.open_url, args: {url: youtube.com}, tags: [fast-path]}
+  - {id: web-006, text: "go to gmail", intent: web.open_url, args: {url: mail.google.com}, tags: [fast-path]}
+  - {id: web-007, text: "open github", intent: web.open_url, args: {url: github.com}, tags: [llm]}
+  - {id: web-008, text: "open my linkedin", intent: web.open_url, args: {url: linkedin.com}, tags: [llm]}
+
+  # ---------- Questions (spoken answers) ----------
+  - {id: ans-001, text: "what's the weather today", intent: assistant.answer, args: {topic: weather}, tags: [llm]}
+  - {id: ans-002, text: "will it rain tomorrow in bangalore", intent: assistant.answer, args: {topic: weather}, tags: [llm]}
+  - {id: ans-003, text: "what time is it in new york", intent: assistant.answer, args: {topic: time}, tags: [llm]}
+  - {id: ans-004, text: "what's the capital of australia", intent: assistant.answer, args: {topic: general}, tags: [llm]}
+  - {id: ans-005, text: "how many ounces in a pound", intent: assistant.answer, args: {topic: general}, tags: [llm]}
+  - {id: ans-006, text: "what's fifteen percent of twenty four hundred", intent: assistant.answer, args: {topic: math}, tags: [llm]}
+  - {id: ans-007, text: "explain what an api is in simple words", intent: assistant.answer, args: {topic: general}, tags: [llm]}
+  - {id: ans-008, text: "who won the match yesterday", intent: assistant.answer, args: {topic: sports}, tags: [llm]}
+  - {id: ans-009, text: "tell me a joke", intent: assistant.answer, args: {topic: fun}, tags: [llm]}
+
+  # ---------- Travel: flights ----------
+  - {id: fly-001, text: "find flights from bangalore to delhi next friday", intent: travel.search_flights, args: {origin: bangalore, destination: delhi, date: next friday}, tags: [llm]}
+  - {id: fly-002, text: "cheapest flight to mumbai this weekend", intent: travel.search_flights, args: {destination: mumbai, date: this weekend, sort: price}, tags: [llm]}
+  - {id: fly-003, text: "show me flights from delhi to dubai on january 10th", intent: travel.search_flights, args: {origin: delhi, destination: dubai, date: january 10}, tags: [llm]}
+  - {id: fly-004, text: "find a return flight to goa from the 20th to the 24th", intent: travel.search_flights, args: {destination: goa, date: 20th, return_date: 24th}, tags: [llm]}
+  - {id: fly-005, text: "any morning flights to chennai tomorrow", intent: travel.search_flights, args: {destination: chennai, date: tomorrow, time_of_day: morning}, tags: [llm]}
+  - {id: fly-006, text: "find a non stop flight to singapore next month", intent: travel.search_flights, args: {destination: singapore, date: next month, nonstop: true}, tags: [llm]}
+  - {id: fly-007, text: "book a flight to hyderabad on monday", intent: travel.book, args: {kind: flight, destination: hyderabad, date: monday}, tags: [llm, tier2]}
+  - {id: fly-008, text: "book the second option", intent: travel.book, args: {option: 2}, tags: [llm, tier2]}
+
+  # ---------- Travel: hotels ----------
+  - {id: htl-001, text: "find hotels in goa for this weekend", intent: travel.search_hotels, args: {city: goa, checkin: this weekend}, tags: [llm]}
+  - {id: htl-002, text: "hotels near mg road under five thousand a night", intent: travel.search_hotels, args: {near: mg road, max_price: 5000}, tags: [llm]}
+  - {id: htl-003, text: "find a four star hotel in jaipur for two nights from december 28", intent: travel.search_hotels, args: {city: jaipur, stars: 4, checkin: december 28, nights: 2}, tags: [llm]}
+  - {id: htl-004, text: "show me hotels in manali with a mountain view", intent: travel.search_hotels, args: {city: manali, feature: mountain view}, tags: [llm]}
+  - {id: htl-005, text: "cheapest hotel in delhi near the airport tomorrow", intent: travel.search_hotels, args: {city: delhi, near: airport, checkin: tomorrow, sort: price}, tags: [llm]}
+  - {id: htl-006, text: "book a hotel in pune for tomorrow night", intent: travel.book, args: {kind: hotel, city: pune, checkin: tomorrow}, tags: [llm, tier2]}
+  - {id: htl-007, text: "book the first one", intent: travel.book, args: {option: 1}, tags: [llm, tier2]}
+
+  # ---------- Conversation control ----------
+  - {id: ast-001, text: "yes confirm", intent: assistant.confirm, tags: [fast-path]}
+  - {id: ast-002, text: "yes go ahead", intent: assistant.confirm, tags: [fast-path]}
+  - {id: ast-003, text: "cancel", intent: assistant.cancel, tags: [fast-path]}
+  - {id: ast-004, text: "never mind", intent: assistant.cancel, tags: [fast-path]}
+  - {id: ast-005, text: "stop", intent: assistant.cancel, tags: [fast-path]}
+  - {id: ast-006, text: "no don't book it", intent: assistant.cancel, tags: [fast-path]}
+  - {id: ast-007, text: "what can you do", intent: assistant.help, tags: [fast-path]}
+  - {id: ast-008, text: "thanks tommy", intent: assistant.smalltalk, tags: [fast-path]}
+  - {id: ast-009, text: "how's it going", intent: assistant.smalltalk, tags: [llm]}
+
+  # ---------- Ambiguous (Tommy should ask, not guess) ----------
+  - {id: amb-001, text: "open it", intent: assistant.clarify, tags: [ambiguous]}
+  - {id: amb-002, text: "play that one", intent: assistant.clarify, tags: [ambiguous]}
+  - {id: amb-003, text: "book something for me", intent: assistant.clarify, tags: [ambiguous]}
+  - {id: amb-004, text: "find me a flight", intent: assistant.clarify, args: {missing: destination}, tags: [ambiguous]}
+  - {id: amb-005, text: "set a timer", intent: assistant.clarify, args: {missing: duration}, tags: [ambiguous]}
