@@ -219,11 +219,18 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - **Exit:** > 90% task success on eval set; fast-path p95 < 500 ms.
 
 ### Phase 3 — Quality and evals (starts ~1 week into Phase 2, then ongoing)
-- [ ] Eval harness replaying recorded audio with noise / variation
-- [ ] Metrics: WER, intent accuracy, task success, latency p50/p95 per skill
-- [ ] CI gate: fail on accuracy or latency regression
-- [ ] Process: every failure in daily use gets added to `evals/cases.yaml`
+- [x] Eval harness replaying recorded audio with noise / variation (synthetic voices until recordings exist; ADR 0012)
+- [x] Metrics: WER, intent accuracy, task success, latency p50/p95 per skill (`evals/reports/latest.md`)
+- [x] CI gate: router regression gate in CI; audio + LLM gate (`--check`) run locally before commits
+- [x] Process: `tommy --save-audio` + `evals/triage.py add` turn real failures into `real-NNN` cases
+- [x] Loudness gate + trimming so background talk doesn't end turns late or reach speech-to-text
+- [ ] Re-baseline on the user's own recordings (`evals/record.py`)
 - **Exit:** dashboard / report per skill; all SLOs in §2 met.
+
+**From user feedback (2026-12-15):**
+- [x] Conversation mode: follow-ups without the wake word for 8 s after each reply; ends on "thanks"/"bye", silence, or when music starts (ADR 0013)
+- [x] Smoother speech: levelled loudness, click-free sentence joins, voice samples to choose from
+- [ ] Use a smaller build of the local model (Qwen holds 12.6 GB on a 16 GB Mac and causes swapping)
 
 ### Phase 4 — Agentic tasks and booking (~3 weeks)
 - [ ] Browser agent: Playwright on persistent Chrome profile, Claude plans steps

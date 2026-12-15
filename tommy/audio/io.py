@@ -76,7 +76,9 @@ class Speaker:
             samplerate=sample_rate,
             channels=1,
             dtype="int16",
-            latency="low",
+            # "high" (~33 ms on Mac speakers vs ~24 ms): a little more buffer so brief
+            # stalls (GPU busy with the next sentence, memory pressure) don't crackle.
+            latency="high",
             device=device,
             callback=self._callback,
         )

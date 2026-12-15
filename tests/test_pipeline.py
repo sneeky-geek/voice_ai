@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator
 
 import numpy as np
@@ -98,6 +99,7 @@ def make_loop(
     speaker: FakeSpeaker, stt: FakeSTT | None = None, **settings: object
 ) -> tuple[VoiceLoop, list[TurnRecord]]:
     turns: list[TurnRecord] = []
+    settings.setdefault("followup_window_ms", 0)  # one command per wake word
     loop = VoiceLoop(
         settings=Settings(earcon=False, **settings),
         wake=FakeWake(),
@@ -299,3 +301,145 @@ async def test_unfinished_words_then_silence_uses_what_was_said() -> None:
     await settle(loop)
     assert [t.transcript for t in turns] == ["Play the song from"]
     assert stt.calls == 1  # the quiet hold didn't re-transcribe
+
+
+# ---------------------------------------------------------------- background talk
+
+
+class RecordingSTT(FakeSTT):
+    def __init__(self) -> None:
+        super().__init__()
+        self.heard: list[AudioFrame] = []
+
+    def transcribe(self, audio: AudioFrame) -> Transcript:
+        self.heard.append(audio)
+        return super().transcribe(audio)
+
+
+def voiced(amplitude: int) -> AudioFrame:
+    """A speech frame (as the fake VAD sees it) at a given loudness."""
+    f = np.full(1280, amplitude, dtype=np.int16)
+    f[0] = SPEECH
+    return f
+
+
+@pytest.mark.asyncio
+async def test_stt_hears_only_the_user_not_background_talk() -> None:
+    stt = RecordingSTT()
+    loop, turns = make_loop(FakeSpeaker(), stt=stt)
+    loop.process_frame(frame(WAKE), captured_ns=0)
+    background, user = voiced(60), voiced(6000)  # about 40 dB apart
+    frames = [background] * 6 + [user] * 5 + [frame(SILENCE)] * 6
+    for i, f in enumerate(frames, 1):
+        loop.process_frame(f, captured_ns=i * 80_000_000)
+        await asyncio.sleep(0)
+    await settle(loop)
+    assert turns and turns[0].outcome == "ok"
+    (audio,) = stt.heard
+    # 2 frames of lead-in + 5 of the user + 3 after; the rest of the background is cut.
+    assert len(audio) == 10 * 1280
+    assert int(np.sum(audio[2 * 1280 : 7 * 1280] == 6000)) > 5 * 1270
+
+
+# ---------------------------------------------------------------- conversation mode
+
+
+class Clock:
+    """Mic timestamps on the real clock (follow-up listening compares against it)."""
+
+    def __init__(self) -> None:
+        self.ns = time.perf_counter_ns()
+
+    async def feed(self, loop: VoiceLoop, kinds: list[int]) -> None:
+        for kind in kinds:
+            self.ns = max(self.ns + 80_000_000, time.perf_counter_ns())
+            loop.process_frame(frame(kind), captured_ns=self.ns)
+            await asyncio.sleep(0)
+
+
+def make_chat(
+    stt: FakeSTT, playback: list[bool] | None = None, **settings: object
+) -> tuple[VoiceLoop, list[TurnRecord]]:
+    turns: list[TurnRecord] = []
+    played = iter(playback or [])
+    loop = VoiceLoop(
+        settings=Settings(
+            **{"earcon": False, "followup_window_ms": 800, "followup_echo_ms": 0, **settings}
+        ),
+        wake=FakeWake(),
+        vad=FakeVAD(),
+        stt=stt,
+        tts=FakeTTS(),
+        speaker=FakeSpeaker(),
+        on_turn=turns.append,
+        started_playback=lambda: next(played, False),
+    )
+    return loop, turns
+
+
+SAY = [SPEECH] * 5 + [SILENCE] * 6
+
+
+@pytest.mark.asyncio
+async def test_follow_up_needs_no_wake_word() -> None:
+    loop, turns = make_chat(ScriptedSTT("open chrome", "and search for cats"))
+    clock = Clock()
+    await clock.feed(loop, [WAKE, *SAY])
+    await until(loop, State.LISTENING)  # still listening after the first reply
+    assert turns[0].transcript == "open chrome" and not turns[0].followup
+    await clock.feed(loop, SAY)  # no wake word
+    await until(loop, State.LISTENING)
+    assert turns[1].transcript == "and search for cats" and turns[1].followup
+    await clock.feed(loop, [SILENCE] * 12)  # quiet for longer than the window
+    await until(loop, State.IDLE)
+    assert turns[-1].outcome == "no_speech"
+
+
+@pytest.mark.asyncio
+async def test_saying_thanks_ends_the_conversation() -> None:
+    loop, turns = make_chat(ScriptedSTT("open chrome", "thanks tommy"))
+    clock = Clock()
+    await clock.feed(loop, [WAKE, *SAY])
+    await until(loop, State.LISTENING)
+    await clock.feed(loop, SAY)
+    await until(loop, State.IDLE)
+    assert turns[-1].ends_conversation and turns[-1].outcome == "ok"
+
+
+@pytest.mark.asyncio
+async def test_music_starting_ends_the_conversation() -> None:
+    loop, _ = make_chat(ScriptedSTT("play coldplay"), playback=[True])
+    await Clock().feed(loop, [WAKE, *SAY])
+    await until(loop, State.IDLE)
+
+
+@pytest.mark.asyncio
+async def test_filler_or_wake_phrase_in_a_follow_up() -> None:
+    loop, turns = make_chat(ScriptedSTT("open chrome", "Hey Jarvis, open notes", "Hmm."))
+    clock = Clock()
+    await clock.feed(loop, [WAKE, *SAY])
+    await until(loop, State.LISTENING)
+    await clock.feed(loop, SAY)
+    await until(loop, State.LISTENING)
+    assert turns[1].transcript == "Open notes"
+    await clock.feed(loop, SAY)  # just "hmm": not a request
+    await until(loop, State.IDLE)
+    assert turns[-1].outcome == "empty_transcript"
+
+
+@pytest.mark.asyncio
+async def test_tommys_own_echo_is_ignored() -> None:
+    stt = ScriptedSTT("open chrome", "second")
+    loop, turns = make_chat(stt, followup_echo_ms=10_000)  # everything is "echo"
+    clock = Clock()
+    await clock.feed(loop, [WAKE, *SAY])
+    await until(loop, State.LISTENING)
+    await clock.feed(loop, SAY)
+    assert stt.calls == 1 and len(turns) == 1  # the echo never became a turn
+
+
+@pytest.mark.asyncio
+async def test_conversation_off_goes_back_to_the_wake_word() -> None:
+    loop, _ = make_chat(ScriptedSTT("open chrome"), followup_window_ms=0)
+    await Clock().feed(loop, [WAKE, *SAY])
+    await until(loop, State.IDLE)

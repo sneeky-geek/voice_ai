@@ -77,3 +77,20 @@ def missing_args(case: EvalCase, pred: Prediction) -> list[str]:
 
 def is_correct(case: EvalCase, pred: Prediction) -> bool:
     return pred.intent == case.intent and not missing_args(case, pred)
+
+
+# Answers and clarifying questions have no skill call to check arguments on.
+INTENT_ONLY = frozenset({Intent.ANSWER, Intent.CLARIFY})
+
+
+def score(case: EvalCase, pred: Prediction) -> bool:
+    if case.intent in INTENT_ONLY:
+        return pred.intent == case.intent
+    return is_correct(case, pred)
+
+
+def predict_from_turn(calls: list[tuple[Intent, dict[str, Any]]], reply: str) -> Prediction:
+    """What Tommy did: its first skill call, else a question (clarify) or an answer."""
+    if calls:
+        return Prediction(calls[0][0], calls[0][1])
+    return Prediction(Intent.CLARIFY if reply.rstrip().endswith("?") else Intent.ANSWER, {})

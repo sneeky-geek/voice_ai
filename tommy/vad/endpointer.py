@@ -58,6 +58,7 @@ class Endpointer:
         pause_ms: int = 240,
         recheck_ms: int = 400,
         max_silence_ms: int = 2000,
+        resume_ms: int = 160,
     ) -> None:
         def frames(ms: int) -> int:
             return max(1, math.ceil(ms / frame_ms))
@@ -66,19 +67,30 @@ class Endpointer:
         self._threshold = threshold
         self._min_speech = frames(min_speech_ms)
         self._silence = frames(silence_ms)
-        self._timeout = frames(no_speech_timeout_ms)
+        self._default_timeout = frames(no_speech_timeout_ms)
+        self._timeout = self._default_timeout
         self._max = frames(max_utterance_ms)
         self._turn_complete = turn_complete
         self._complete_threshold = complete_threshold
         self._pause = frames(pause_ms)
         self._recheck = frames(recheck_ms)
         self._max_silence = frames(max_silence_ms)
+        # During a pause, speech must last this long to count as the user carrying on, so
+        # a single stray frame (a cough, one louder word from a TV) doesn't reset the pause.
+        self._resume = frames(resume_ms)
         self.last_complete_prob: float | None = None
         # Why the last turn ended: silence | smart_turn | max_silence | hold_timeout | max_length
         self.end_reason = ""
         self.reset()
 
-    def reset(self) -> None:
+    def reset(self, no_speech_timeout_ms: int | None = None) -> None:
+        """Start a new turn. `no_speech_timeout_ms` overrides the timeout for this turn
+        (e.g. a longer window when waiting for a follow-up)."""
+        self._timeout = (
+            self._default_timeout
+            if no_speech_timeout_ms is None
+            else self._frames_of(no_speech_timeout_ms)
+        )
         self._frames = 0
         self._speech_run = 0
         self._silence_run = 0
@@ -105,8 +117,14 @@ class Endpointer:
 
         if is_speech:
             self._speech_run += 1
-            self._silence_run = 0
-            self._last_speech_ns = frame_ns
+            # Short gaps between words end the moment speech resumes. Only inside a real
+            # pause does speech need `resume_ms` to count, so one blip doesn't restart it.
+            in_pause = self._silence_run >= self._pause
+            if not self._in_speech or not in_pause or self._speech_run >= self._resume:
+                self._silence_run = 0
+                self._last_speech_ns = frame_ns
+            else:
+                self._silence_run += 1  # a blip inside a pause: keep counting the pause
         else:
             self._speech_run = 0
             self._silence_run += 1

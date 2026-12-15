@@ -15,6 +15,7 @@ from mlx_audio.tts.utils import load
 
 from tommy.audio import AudioFrame
 from tommy.mlx_thread import on_mlx_thread
+from tommy.tts.levels import smooth
 from tommy.tts.sentences import SentenceBuffer
 
 
@@ -25,20 +26,23 @@ class KokoroTTS:
     def __init__(self, repo: str, *, voice: str, speed: float = 1.0) -> None:
         self._model = load(repo)
         self._voice = voice
-        self._speed = speed
-        # Kokoro voices are prefixed by accent: a* = American, b* = British English.
-        self._lang = "b" if voice.startswith("b") else "a"
+        self._speed = speed  # Kokoro voices: a* = American, b* = British English accent
 
     @on_mlx_thread
-    def speak_sentence(self, text: str) -> AudioFrame:
+    def speak_sentence(
+        self, text: str, *, voice: str | None = None, speed: float | None = None
+    ) -> AudioFrame:
+        """Speak one sentence. `voice` / `speed` override the defaults (used by evals)."""
+        voice = voice or self._voice
+        lang = "b" if voice.startswith("b") else "a"
         parts = [
             np.asarray(result.audio, dtype=np.float32)
             for result in self._model.generate(
-                text=text, voice=self._voice, speed=self._speed, lang_code=self._lang
+                text=text, voice=voice, speed=speed or self._speed, lang_code=lang
             )
         ]
         audio = np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
-        samples: AudioFrame = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
+        samples: AudioFrame = (np.clip(smooth(audio), -1.0, 1.0) * 32767).astype(np.int16)
         return samples
 
     async def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:

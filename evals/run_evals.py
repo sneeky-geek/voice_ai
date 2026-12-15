@@ -1,6 +1,7 @@
 """Run the command eval set through Tommy's brain and score it. No action is taken (dry run).
 
     uv run python evals/run_evals.py --no-llm      # fast-path router only: free, ~1 s
+    uv run python evals/run_evals.py --no-llm --check  # CI gate: fail on a router regression
     uv run python evals/run_evals.py               # router + Claude: billed API calls
 
 How a case is scored:
@@ -17,6 +18,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import sys
 import time
 from collections import Counter
 from dataclasses import asdict, dataclass, field
@@ -25,15 +27,14 @@ from typing import Any
 from tommy.app import make_brain
 from tommy.config import Settings
 from tommy.eval.cases import REPO_ROOT, EvalCase, load_cases
+from tommy.eval.fixtures import use_fixed_apps
 from tommy.eval.metrics import percentile
-from tommy.eval.scoring import Prediction, is_correct
-from tommy.intents import Intent
+from tommy.eval.scoring import Prediction, predict_from_turn, score
 from tommy.router import route
 from tommy.skills.base import SkillContext
 from tommy.telemetry.trace import Stage, TurnPath, TurnTrace
 
 RESULTS_DIR = REPO_ROOT / "logs" / "evals"
-INTENT_ONLY = {Intent.ANSWER, Intent.CLARIFY}
 
 
 @dataclass
@@ -51,12 +52,6 @@ class CaseResult:
     action_ms: float | None = None
     total_ms: float = 0.0
     tags: list[str] = field(default_factory=list)
-
-
-def score(case: EvalCase, pred: Prediction) -> bool:
-    if case.intent in INTENT_ONLY:
-        return pred.intent == case.intent
-    return is_correct(case, pred)
 
 
 def _ms(trace: TurnTrace, start: Stage, end: Stage) -> float | None:
@@ -91,10 +86,7 @@ async def full(case: EvalCase, settings: Settings) -> CaseResult:
     t0 = time.perf_counter()
     reply = "".join([c async for c in brain.respond(case.text, trace)])
     total = (time.perf_counter() - t0) * 1000
-    if ctx.calls:
-        pred = Prediction(ctx.calls[0].intent, ctx.calls[0].args)
-    else:
-        pred = Prediction(Intent.CLARIFY if reply.rstrip().endswith("?") else Intent.ANSWER, {})
+    pred = predict_from_turn([(c.intent, c.args) for c in ctx.calls], reply)
     return CaseResult(
         id=case.id,
         text=case.text,
@@ -168,7 +160,14 @@ async def main() -> None:
     p.add_argument("--model", help="override the Claude model")
     p.add_argument("--effort", choices=["low", "medium", "high"])
     p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--fixed-apps", action="store_true", help="fixed app list, not this Mac's")
+    p.add_argument("--check", action="store_true", help="router only: fail if worse than baseline")
+    p.add_argument("--save-baseline", action="store_true", help="router only: save as baseline")
     a = p.parse_args()
+    if a.check or a.save_baseline:
+        a.no_llm = a.fixed_apps = True
+    if a.fixed_apps:
+        use_fixed_apps()
 
     cases = [c for c in load_cases() if not c.intent.value.startswith("travel.")]
     if a.only:
@@ -211,6 +210,47 @@ async def main() -> None:
         )
     )
     print(f"\nsaved {out.relative_to(REPO_ROOT)}")
+
+    if a.save_baseline:
+        ROUTER_BASELINE.write_text(json.dumps(router_snapshot(results), indent=2) + "\n")
+        print(f"baseline saved to {ROUTER_BASELINE.relative_to(REPO_ROOT)}")
+    if a.check:
+        problems = router_regressions(results, json.loads(ROUTER_BASELINE.read_text()))
+        for problem in problems:
+            print(f"REGRESSION: {problem}")
+        print("router check:", "FAILED" if problems else "passed")
+        sys.exit(1 if problems else 0)
+
+
+ROUTER_BASELINE = REPO_ROOT / "evals" / "baselines" / "router.json"
+
+
+def router_snapshot(results: list[CaseResult]) -> dict[str, Any]:
+    """What the fast path handles and gets right, per case."""
+    fast = [r for r in results if r.path == "fast"]
+    return {
+        "cases": len(results),
+        "fast_path": len(fast),
+        "fast_path_correct": sum(r.correct for r in fast),
+        "handled": sorted(r.id for r in fast),
+        "correct": sorted(r.id for r in fast if r.correct),
+    }
+
+
+def router_regressions(results: list[CaseResult], baseline: dict[str, Any]) -> list[str]:
+    """Reasons the fast path got worse: a case it got right is now wrong or no longer
+    handled, or it now answers a case wrongly (wrong is worse than passing to the LLM)."""
+    now = router_snapshot(results)
+    problems = [
+        f"{cid}: fast path was right, now {'wrong' if cid in now['handled'] else 'not handled'}"
+        for cid in sorted(set(baseline["correct"]) - set(now["correct"]))
+    ]
+    wrong_now = now["fast_path"] - now["fast_path_correct"]
+    wrong_before = baseline["fast_path"] - baseline["fast_path_correct"]
+    if wrong_now > wrong_before:
+        bad = sorted(set(now["handled"]) - set(now["correct"]))
+        problems.append(f"fast path wrong on {wrong_now} cases (baseline {wrong_before}): {bad}")
+    return problems
 
 
 if __name__ == "__main__":

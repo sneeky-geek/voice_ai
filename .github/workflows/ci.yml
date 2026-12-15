@@ -34,3 +34,8 @@ jobs:
 
       - name: Tests
         run: uv run pytest
+
+      # Free and offline: the 85 text commands through the fast-path rules, compared with
+      # evals/baselines/router.json. The audio and LLM evals need models, so run locally.
+      - name: Router eval gate
+        run: uv run python evals/run_evals.py --check

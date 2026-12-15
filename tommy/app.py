@@ -43,6 +43,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--turn", choices=["smart", "silence"], help="how Tommy detects you're done")
     p.add_argument("--silence-ms", type=int, help="silence that ends your turn (--turn silence)")
     p.add_argument("--no-earcon", action="store_true", help="no beep on wake word")
+    p.add_argument("--no-conversation", action="store_true",
+                   help="wake word before every command (no follow-ups)")  # fmt: skip
+    p.add_argument("--followup-s", type=float, help="seconds to wait for a follow-up (default 8)")
+    p.add_argument("--save-audio", action="store_true", help="keep turn audio for evals/triage.py")
     p.add_argument("--input-device", help="microphone name or index")
     p.add_argument("--output-device", help="speaker name or index")
     p.add_argument("--say", metavar="TEXT", help="speak TEXT and exit")
@@ -70,6 +74,10 @@ def build_settings(args: argparse.Namespace) -> Settings:
         "end_of_turn_silence_ms": args.silence_ms,
         "turn_detection": args.turn or ("silence" if args.silence_ms else None),
         "earcon": False if args.no_earcon else None,
+        "save_turn_audio": True if args.save_audio else None,
+        "followup_window_ms": 0
+        if args.no_conversation
+        else (int(args.followup_s * 1000) if args.followup_s else None),
         "llm_backend": args.llm,
         "local_model": args.local_model,
         "llm_model": args.model,
@@ -239,7 +247,10 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
             "warm up brain (%s): %.0f ms", brain_label(settings), (time.perf_counter() - t0) * 1000
         )
         responder = brain.respond
+    from tommy.conversation import PlaybackWatch
+
     loop = VoiceLoop(
+        started_playback=PlaybackWatch(ctx),
         turn_model=turn_model,
         settings=settings,
         wake=wake,
@@ -248,7 +259,14 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         tts=tts,
         speaker=speaker,
         responder=responder,
-        on_turn=TurnLogger(models.REPO_ROOT / "logs" / "turns.jsonl", settings.budgets),
+        on_turn=TurnLogger(
+            models.REPO_ROOT / "logs" / "turns.jsonl",
+            settings.budgets,
+            audio_dir=models.REPO_ROOT / "logs" / "turn_audio"
+            if settings.save_turn_audio
+            else None,
+            sample_rate=settings.sample_rate,
+        ),
     )
     ctx.announce = loop.announce
     phrase = settings.wake_model.split("_v")[0].replace("_", " ").title()

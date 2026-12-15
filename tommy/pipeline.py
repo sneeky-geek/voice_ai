@@ -19,7 +19,7 @@ import logging
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
@@ -28,11 +28,13 @@ import numpy as np
 from tommy.audio import AudioFrame
 from tommy.audio.io import AudioOutput, TimedFrame, beep
 from tommy.config import Settings
+from tommy.conversation import is_filler, says_goodbye, strip_wake_phrase
 from tommy.stt import SpeechToText
 from tommy.telemetry.trace import Stage, TurnPath, TurnTrace
 from tommy.tts import TextToSpeech
 from tommy.vad import VoiceActivityDetector
 from tommy.vad.endpointer import Endpointer, EndpointKind
+from tommy.vad.level_gate import LevelGate, frame_db, speech_span
 from tommy.vad.turn_text import sounds_unfinished
 from tommy.wakeword import WakeWordDetector
 
@@ -70,6 +72,9 @@ class TurnRecord:
     outcome: str = "ok"  # ok | no_speech | empty_transcript | error
     holds: int = 0  # times Tommy waited because the words sounded unfinished
     resumed: bool = False  # this response task handed the turn back to listening
+    audio: AudioFrame | None = field(default=None, repr=False)  # what STT last heard
+    followup: bool = False  # heard in conversation mode, without the wake word
+    ends_conversation: bool = False  # the user said they're done ("thanks", "bye")
 
 
 class TurnModel(Protocol):
@@ -89,6 +94,7 @@ class VoiceLoop:
         responder: Responder = echo_responder,
         turn_model: TurnModel | None = None,
         on_turn: Callable[[TurnRecord], None] | None = None,
+        started_playback: Callable[[], bool] | None = None,
     ) -> None:
         self._s = settings
         self._wake = wake
@@ -98,7 +104,11 @@ class VoiceLoop:
         self._speaker = speaker
         self._responder = responder
         self._on_turn = on_turn or (lambda record: None)
+        # Did the last turn start music or a video? Then stop listening for follow-ups.
+        self._started_playback = started_playback or (lambda: False)
+        self._listen_from_ns = 0  # ignore mic frames before this (Tommy's own echo)
         self._turn_model = turn_model if settings.turn_detection == "smart" else None
+        self._gate = LevelGate(settings.vad_level_gate_db, settings.vad_threshold)
 
         self._endpointer = Endpointer(
             frame_ms=settings.frame_ms,
@@ -126,6 +136,9 @@ class VoiceLoop:
 
         self.state = State.IDLE
         self._buffer: list[AudioFrame] = []
+        # Per buffered frame: loudness (dBFS) and raw VAD probability, to trim the clip.
+        self._levels: list[float] = []
+        self._raw: list[float] = []
         # While a finished-sounding turn is being transcribed, keep listening in case the
         # words turn out unfinished and the user carries on: (speech prob, capture time).
         self._deciding = False
@@ -154,37 +167,65 @@ class VoiceLoop:
         elif self.state is State.SPEAKING:
             self._check_barge_in(frame, captured_ns)
         elif self._deciding:  # THINKING, but the user may still be mid-sentence
-            self._buffer.append(frame)
-            self._held.append((self._vad.speech_prob(frame), captured_ns))
+            self._held.append((self._observe(frame), captured_ns))
 
     # ------------------------------------------------------------------ listening
 
     def _start_listening(
-        self, captured_ns: int, replay: list[tuple[AudioFrame, float, int]] | None = None
+        self,
+        captured_ns: int,
+        replay: list[tuple[AudioFrame, float, int]] | None = None,
+        *,
+        followup: bool = False,
     ) -> None:
         self._wake.reset()
         self._vad.reset()
-        self._endpointer.reset()
+        window = self._s.followup_window_ms or self._s.no_speech_timeout_ms
+        self._endpointer.reset(no_speech_timeout_ms=window if followup else None)
+        self._gate.reset()
+        self._listen_from_ns = captured_ns + self._s.followup_echo_ms * 1_000_000 if followup else 0
         trace = TurnTrace()
         trace.mark(Stage.WAKE_DETECTED, at_ns=captured_ns)
-        self._record = TurnRecord(trace=trace)
-        self._buffer = []
+        self._record = TurnRecord(trace=trace, followup=followup)
+        self._clear_buffer()
         self._deciding = False
         self._held = []
         self._last_text = ""
         self.state = State.LISTENING
-        if self._earcon is not None and not replay:
+        if self._earcon is not None and not replay and not followup:
             self._speaker.play(self._earcon)
-        log.info("listening…")
+        log.info("still listening… (say \"thanks\" or just stop talking to end)"
+                 if followup else "listening…")  # fmt: skip
         # Barge-in by speech: the user is already talking, so feed those frames in first.
         for frame, prob, ns in replay or []:
-            self._buffer.append(frame)
-            self._endpointer.update(prob, ns)
+            self._endpointer.update(self._observe(frame, prob), ns)
 
     def _listen(self, frame: AudioFrame, captured_ns: int) -> None:
         assert self._record is not None
+        if captured_ns < self._listen_from_ns:
+            return  # still the echo of Tommy's own voice
+        self._on_vad(self._observe(frame), captured_ns)
+
+    def _observe(self, frame: AudioFrame, prob: float | None = None) -> float:
+        """Buffer a turn frame; return its VAD probability, ignoring speech too quiet to
+        be the user (background talk)."""
+        raw = self._vad.speech_prob(frame) if prob is None else prob
+        level = frame_db(frame)
         self._buffer.append(frame)
-        self._on_vad(self._vad.speech_prob(frame), captured_ns)
+        self._levels.append(level)
+        self._raw.append(raw)
+        return self._gate.gate(frame, raw, level)
+
+    def _clear_buffer(self) -> None:
+        self._buffer, self._levels, self._raw = [], [], []
+
+    def _speech_audio(self) -> AudioFrame:
+        """The turn audio trimmed to the user's own speech (judged against the turn's
+        loudest frame), so background talk before or after doesn't reach STT."""
+        start, end = speech_span(self._levels, self._raw,
+                                 range_db=self._s.vad_level_gate_db,
+                                 threshold=self._s.vad_threshold)  # fmt: skip
+        return np.concatenate(self._buffer[start:end] or self._buffer)
 
     def _on_vad(self, prob: float, captured_ns: int) -> None:
         assert self._record is not None
@@ -192,6 +233,8 @@ class VoiceLoop:
         if event is None or event.kind is EndpointKind.SPEECH_STARTED:
             return
         if event.kind is EndpointKind.NO_SPEECH:
+            if self._record.followup:
+                log.info("conversation over: say the wake word to talk again")
             self._record.outcome = "no_speech"
             self._finish_turn(self._record)
             return
@@ -202,7 +245,8 @@ class VoiceLoop:
         p = self._endpointer.last_complete_prob
         log.debug("turn ended (%s%s)", self._endpointer.end_reason,
                   f", smart turn {p:.2f}" if p is not None else "")  # fmt: skip
-        audio = np.concatenate(self._buffer)
+        audio = self._speech_audio()
+        self._record.audio = audio
         self.state = State.THINKING
         self._deciding = not event.truncated
         self._held = []
@@ -253,8 +297,14 @@ class VoiceLoop:
                 self._resume_listening(record)
                 return
             self._deciding = False
-            self._buffer = []
+            self._clear_buffer()
             self._held = []
+            if record.followup:
+                text = strip_wake_phrase(text)
+                if is_filler(text):
+                    text = ""  # an "um" or a noise: not a request
+                record.transcript = text
+            record.ends_conversation = says_goodbye(text)
             if not text:
                 record.outcome = "empty_transcript"
                 return
@@ -282,18 +332,23 @@ class VoiceLoop:
                     self._task = None  # listening again; this turn isn't over
             elif self._task is asyncio.current_task():
                 self._task = None
-                if self._expects_reply(record):
-                    # Tommy asked a question: listen for the answer without the wake word.
+                if self._keep_listening(record):
+                    # Conversation mode: listen for a follow-up without the wake word.
                     self._on_turn(record)
-                    self._start_listening(time.perf_counter_ns())
+                    self._start_listening(time.perf_counter_ns(), followup=True)
                 else:
                     self._finish_turn(record)
             else:
+                self._started_playback()  # forget this turn's actions
                 self._on_turn(record)
 
-    @staticmethod
-    def _expects_reply(record: TurnRecord) -> bool:
-        return record.outcome == "ok" and record.response.rstrip().endswith("?")
+    def _keep_listening(self, record: TurnRecord) -> bool:
+        """After a reply: keep the conversation going, or go back to the wake word?"""
+        playing = self._started_playback()  # music would be heard as the user
+        if record.outcome != "ok" or record.ends_conversation or playing:
+            return False
+        asked = record.response.rstrip().endswith("?")
+        return asked or self._s.followup_window_ms > 0
 
     async def _collect(self, record: TurnRecord) -> AsyncIterator[str]:
         async for chunk in self._responder(record.transcript, record.trace):

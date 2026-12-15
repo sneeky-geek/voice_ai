@@ -119,3 +119,26 @@ def test_hold_then_user_continues_uses_normal_turn_end() -> None:
     events = feed(ep, [SILENCE] * 2 + [SPEECH] * 5 + [SILENCE] * 3)
     assert first_end(events) == 9
     assert len(asked) == 2
+
+
+# ---------------------------------------------------------------- blips during a pause
+
+
+def test_single_blip_in_a_pause_does_not_restart_it() -> None:
+    # A one-frame noise blip mid-pause must not reset the pause (resume needs 160 ms).
+    probs = [SPEECH] * 6 + [SILENCE] * 3 + [SPEECH] + [SILENCE] * 2
+    assert first_end(feed(make(resume_ms=160), probs)) == 10  # the blip counts as pause
+    assert first_end(feed(make(resume_ms=80), probs)) is None  # old: the pause restarted
+
+
+def test_real_speech_after_a_pause_resumes_the_turn() -> None:
+    probs = [SPEECH] * 6 + [SILENCE] * 3 + [SPEECH] * 3 + [SILENCE] * 2
+    assert first_end(feed(make(resume_ms=160), probs)) is None
+
+
+def test_short_gaps_between_words_never_add_up_to_a_pause() -> None:
+    # word, 1-frame gap, word, ... : every gap is under the 240 ms pause
+    probs = ([SPEECH] * 3 + [SILENCE] * 2) * 8 + [SPEECH] * 2  # 160 ms gaps
+    ep, asked = smart([0.9])
+    assert first_end(feed(ep, probs)) is None
+    assert asked == []  # Smart Turn was never even consulted

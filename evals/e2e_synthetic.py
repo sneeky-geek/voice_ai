@@ -54,8 +54,12 @@ def silence(seconds: float) -> AudioFrame:
     return np.zeros(int(16_000 * seconds), dtype=np.int16)
 
 
-async def run(limit: int, wake_phrase: str, turn: str = "smart") -> None:
-    settings = Settings(earcon=False, turn_detection=turn)
+async def run(
+    limit: int, wake_phrase: str, turn: str = "smart", conversation: bool = False
+) -> None:
+    # Conversation: wake word before the first command only; the rest are follow-ups.
+    window = Settings().followup_window_ms if conversation else 0
+    settings = Settings(earcon=False, turn_detection=turn, followup_window_ms=window)
     tts = make_tts(settings)
     stt = make_stt(settings)
     stt.warm_up()
@@ -93,16 +97,9 @@ async def run(limit: int, wake_phrase: str, turn: str = "smart") -> None:
     )
 
     frame_n = settings.frame_samples
-    for case in cases:
-        audio = np.concatenate(
-            [
-                silence(1.0),
-                say_16k(f"{wake_phrase}."),
-                silence(0.15),
-                say_16k(case.text),
-                silence(2.5),
-            ]
-        )
+    for n, case in enumerate(cases):
+        wake = [say_16k(f"{wake_phrase}."), silence(0.15)] if n == 0 or not conversation else []
+        audio = np.concatenate([silence(1.0), *wake, say_16k(case.text), silence(2.5)])
         before = len(turns)
         for i in range(0, len(audio) - frame_n + 1, frame_n):
             loop.process_frame(audio[i : i + frame_n], time.perf_counter_ns())
@@ -134,8 +131,10 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=12)
     parser.add_argument("--wake-phrase", default="Hey Jarvis")
     parser.add_argument("--turn", choices=["smart", "silence"], default="smart")
+    parser.add_argument("--conversation", action="store_true",
+                        help="wake word once, then every command as a follow-up")  # fmt: skip
     args = parser.parse_args()
-    asyncio.run(run(args.limit, args.wake_phrase, args.turn))
+    asyncio.run(run(args.limit, args.wake_phrase, args.turn, args.conversation))
     return 0
 
 

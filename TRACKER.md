@@ -33,7 +33,7 @@ Rules:
 | 0 | Foundations | In progress | 2026-12-15 | — |
 | 1 | Voice loop MVP | In progress | 2026-12-15 | — |
 | 2 | Brain and core skills | In progress | 2026-12-15 | — |
-| 3 | Quality and evals | Not started | — | — |
+| 3 | Quality and evals | In progress | 2026-12-15 | — |
 | 4 | Agentic tasks and booking | Not started | — | — |
 | 5 | Memory and personalization | Not started | — | — |
 | 6 | Productization | Not started | — | — |
@@ -41,6 +41,28 @@ Rules:
 ---
 
 ## Log
+
+### 2026-12-15 12:13 IST — Conversation mode and smoother speech
+- **Phase:** 3 (user feedback; ADR 0013)
+- **Type:** feat + fix
+- **Summary:** You can now talk to Tommy back and forth: after each reply it keeps listening for 8 seconds without the wake word. The voice is levelled and joins sentences without clicks, and a sample script lets you pick a smoother voice. Found that the local model uses 12.6 GB of the Mac's 16 GB, which forces swapping and can make audio stutter.
+- **How it works:** *Conversation:* when a reply finishes, the loop goes straight back to listening (no beep) with an 8 s no-speech window instead of returning to the wake word; each reply opens a new window. Same VAD, loudness gate, Smart Turn and word check, so no extra cost. Mic audio from the first 250 ms after Tommy stops is dropped (room echo of its own voice). It ends when you go quiet, say "thanks" / "that's all" / "bye" / "go to sleep", only say "hmm", or when an action starts music or a video (`PlaybackWatch` looks at the skills the turn called), because the mic would hear the music as you. "Hey Jarvis, …" said mid-conversation is stripped. *Voice:* each sentence is scaled to -20 dBFS (peaks capped at -1 dBFS) with 6 ms fades, so voices and sentences are equally loud and join cleanly; speaker buffer 24 → 33 ms. Measured first: no clipping, no underruns when idle; the default voice is one of Kokoro's lowest-rated.
+- **Tech used:** Kokoro voice blending (mlx-audio averages comma-separated voice styles), numpy levelling, sounddevice; regexes for goodbye/filler/wake phrases; the existing endpointer with a per-turn no-speech timeout.
+- **Files:** `tommy/conversation.py` (new), `tommy/pipeline.py`, `tommy/vad/endpointer.py`, `tommy/tts/levels.py` (new), `tommy/tts/kokoro.py`, `tommy/audio/io.py`, `tommy/config.py`, `tommy/app.py` (`--no-conversation`, `--followup-s`), `tommy/telemetry/turn_log.py`, `scripts/voice_samples.py` (new), `evals/e2e_synthetic.py` (`--conversation`), tests, `docs/adr/0013-conversation-mode.md`, PLAN.md, README.md
+- **Metrics:** end-to-end on real models, 12 commands as one conversation (wake word once): 12/12 turns completed, WER 3.0%, end of turn p50 285 ms, Tommy's own voice never taken for the user; e2e p50 593 / p95 736 ms. All 10 voice samples within 2 dB of -20 dBFS (were spread across 6 dB). Qwen3.5 4B: 12.6 GB loaded at 4K or 8K context (context size makes no difference); swap ~12 GB used. Tests 248 → 282.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** user picks a voice from the samples (default unchanged until then); smaller local model build to stop swapping; speech barge-in during conversations needs echo cancellation (macOS voice processing).
+
+### 2026-12-15 09:21 IST — Phase 3: audio eval harness, background-talk fix, regression gates
+- **Phase:** 3
+- **Type:** feat + fix + test (ADR 0012)
+- **Summary:** Tommy can now be measured the way it's used: every command spoken aloud, in a quiet room, in noise and with people talking in the background, through the real models, with a report per skill against the PLAN targets. Building it exposed and fixed two hearing bugs. CI now fails if the fast-path rules regress, and real mistakes can be turned into permanent test cases.
+- **How it works:** *Audio eval:* each of the 85 commands is spoken by Kokoro in one of 6 voices (American/British) at 3 speeds (your recordings replace these automatically once they exist), padded, then mixed with pink noise (15 dB) or 3-person babble (20 dB). Frames go through the same VAD, loudness gate, Smart Turn and word check as the live loop, then Parakeet, then the brain in dry run, then Kokoro for time to first audio. Output: JSON plus a Markdown report (by condition, path, skill; wrong cases listed), and `--check` against `evals/baselines/audio.json` (accuracy −2 pts, WER +1.5 pts, latency +25%, any new cut-off). *Background-talk fix:* a speech frame only counts as you if it's within 18 dB of your loudest frame in the turn, so quiet background talk no longer keeps the turn open; when the turn ends, the clip sent to speech-to-text is trimmed to your speech, judged against the turn's final loudest level. *Cut-off fix:* a stray one-frame blip inside a real pause no longer restarts it, but normal gaps between words still reset the pause immediately (an earlier version of this change let word gaps add up to a "pause", which the eval caught: 20 cut-offs → 8). *CI gate:* the 85 text commands through the rules with a fixed app list vs `evals/baselines/router.json`. *Triage:* `tommy --save-audio` keeps each turn's clip in `logs/turn_audio/` (off by default, never committed); `evals/triage.py add <turn>` makes it case `real-NNN` with its audio.
+- **Tech used:** numpy (noise generation and SNR mixing), soundfile (WAV), Kokoro on MLX (synthetic voices, now with per-call voice and speed), Silero VAD, Smart Turn v3, Parakeet, Ollama + Qwen3.5 4B; GitHub Actions for the router gate.
+- **Files:** `evals/run_audio_evals.py`, `evals/triage.py`, `evals/run_evals.py` (`--check`, `--save-baseline`, `--fixed-apps`), `evals/baselines/`, `evals/reports/latest.md`, `tommy/eval/audio.py`, `tommy/eval/report.py`, `tommy/eval/fixtures.py`, `tommy/eval/scoring.py`, `tommy/vad/level_gate.py`, `tommy/vad/endpointer.py`, `tommy/pipeline.py`, `tommy/telemetry/turn_log.py`, `tommy/tts/kokoro.py`, `tommy/config.py`, `tommy/app.py` (`--save-audio`), `.github/workflows/ci.yml`, tests, `docs/adr/0012-audio-eval-harness.md`, PLAN.md, README.md
+- **Metrics:** full audio eval, 85 commands × 3 conditions, synthetic voices, local model. First run → after fixes: accuracy 75.3% → **78.8%** (target 95%), clean WER 8.7% → **6.3%** (target 6%), cut-offs 20 → **8**, missed 0. Babble at 20 dB went from mostly transcribing the background to 78.8% (same as clean). End of turn p50 255 ms. Fast path p50 370 / p95 938 ms (target p95 500); LLM path first audio p50 2.1 s / p95 5.3 s (target 1.2 s); p95s inflated by memory swap during the run. Of 54 errors: 26 misheard (names: "the Weeknd" → "the weakened", "Arijit" → "Arajit", "Despacito", "liked songs" → "light songs", "pause" → "Bose"), 22 understood wrong by the LLM (9 are weather/news, which the local model can't answer by design), 6 cut-offs (a synthetic British voice pauses mid-sentence). Router gate 59/85 handled, 0 wrong. Tests 223 → 248.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** record your voice and re-baseline (synthetic voices are optimistic on accents, pessimistic on names); speech-to-text vocabulary hints for artist names and "liked songs"; free weather source; LLM-path speed; memory pressure (Qwen 7.4 GB + speech models on 16 GB swaps).
 
 ### 2026-12-15 03:50 IST — Fix: Tommy cut users off mid-sentence and ignored earlier requests
 - **Phase:** 2 (also closes a Phase 1 follow-up: end of turn under 300 ms)

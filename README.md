@@ -99,6 +99,15 @@ uv run python evals/e2e_synthetic.py # whole voice loop on real models, no mic
 uv run python evals/run_evals.py --no-llm  # command understanding, router only (free)
 uv run python evals/run_evals.py           # command understanding with the local model (free)
 uv run python evals/run_evals.py --llm claude  # same, with Claude (billed)
+uv run python evals/run_evals.py --check   # CI gate: router vs evals/baselines/router.json
+uv run python evals/run_audio_evals.py     # spoken commands x clean/noise/babble, full report
+uv run python evals/run_audio_evals.py --check  # fail if worse than evals/baselines/audio.json
+uv run python evals/run_audio_evals.py --limit 10 --conditions clean --no-llm  # quick check
+uv run tommy --save-audio                  # keep each turn's audio (logs/turn_audio/)
+uv run tommy --no-conversation             # wake word before every command
+uv run tommy --followup-s 12               # wait longer for a follow-up (default 8 s)
+uv run python scripts/voice_samples.py     # hear the voice options, then: --voice "<name>"
+uv run python evals/triage.py list         # turns with audio; `add` makes one an eval case
 ```
 
 ## Repository layout

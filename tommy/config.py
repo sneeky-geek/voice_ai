@@ -86,6 +86,19 @@ class Settings(BaseModel):
 
     # ---- Voice activity / end of turn ----
     vad_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    # Within a turn, speech quieter than the user's loudest frame by more than this is
+    # treated as background (TV, other people), not the user. None turns the gate off.
+    vad_level_gate_db: float | None = 18.0
+    # Save the audio of each turn (what speech-to-text heard) to logs/turn_audio/, so a
+    # misheard command can be turned into an eval case with evals/triage.py. Off by default.
+    save_turn_audio: bool = False
+    # Conversation mode: after Tommy replies, keep listening this long for a follow-up
+    # without the wake word. Each reply opens a new window. 0 turns it off (only replies
+    # ending in a question then listen for an answer).
+    followup_window_ms: int = 8000
+    # Wait after Tommy stops talking before listening, so the room's echo of Tommy's
+    # own voice isn't taken for the user.
+    followup_echo_ms: int = 250
     # How Tommy decides you've finished speaking:
     #   smart:   at each short pause, the Smart Turn model judges from your voice whether
     #            you're done; mid-sentence pauses keep it listening. Then, if the words
