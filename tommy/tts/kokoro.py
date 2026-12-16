@@ -26,6 +26,7 @@ class KokoroTTS:
     def __init__(self, repo: str, *, voice: str, speed: float = 1.0) -> None:
         self._model = load(repo)
         self._voice = voice
+        self._ready: dict[str, AudioFrame] = {}  # short replies, kept after first use
         self._speed = speed  # Kokoro voices: a* = American, b* = British English accent
 
     @on_mlx_thread
@@ -45,13 +46,21 @@ class KokoroTTS:
         samples: AudioFrame = (np.clip(smooth(audio), -1.0, 1.0) * 32767).astype(np.int16)
         return samples
 
+    async def _speak(self, sentence: str) -> AudioFrame:
+        if (audio := self._ready.get(sentence)) is None:
+            audio = await asyncio.to_thread(self.speak_sentence, sentence)
+            if len(sentence) <= 20 and len(self._ready) < 100:
+                self._ready[sentence] = audio
+        return audio
+
     async def synthesize(self, text: AsyncIterator[str]) -> AsyncIterator[AudioFrame]:
         buffer = SentenceBuffer()
         async for chunk in text:
             for sentence in buffer.push(chunk):
-                yield await asyncio.to_thread(self.speak_sentence, sentence)
+                yield await self._speak(sentence)
         for sentence in buffer.flush():
-            yield await asyncio.to_thread(self.speak_sentence, sentence)
+            yield await self._speak(sentence)
 
     def warm_up(self) -> None:
-        self.speak_sentence("Ready.")
+        for reply in ("Noted.", "Paused.", "Next song."):
+            self._ready[reply] = self.speak_sentence(reply)

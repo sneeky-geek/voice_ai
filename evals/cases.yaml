@@ -126,3 +126,15 @@ cases:
   - {id: amb-003, text: "book something for me", intent: assistant.clarify, tags: [ambiguous]}
   - {id: amb-004, text: "find me a flight", intent: assistant.clarify, args: {missing: destination}, tags: [ambiguous]}
   - {id: amb-005, text: "set a timer", intent: assistant.clarify, args: {missing: duration}, tags: [ambiguous]}
+
+  # Notes, lists and reminders
+  - {id: nte-001, text: "make a note that the plumber charges forty an hour", intent: note.add, args: {}, tags: [llm]}
+  - {id: nte-002, text: "remember that I parked on level three", intent: note.add, args: {}, tags: [llm]}
+  - {id: nte-003, text: "add milk and eggs to my shopping list", intent: list.add, args: {list: shopping}, tags: [llm]}
+  - {id: nte-004, text: "remind me to call the bank tomorrow at 5", intent: reminder.add, args: {}, tags: [llm]}
+  - {id: nte-005, text: "remind me on friday to pay the rent", intent: reminder.add, args: {}, tags: [llm]}
+  - {id: nte-006, text: "what's on my shopping list", intent: note.show, args: {what: list}, tags: [llm]}
+  - {id: nte-007, text: "read me my notes", intent: note.show, args: {what: notes}, tags: [llm]}
+  - {id: nte-008, text: "what reminders do I have", intent: note.show, args: {what: reminders}, tags: [llm]}
+  - {id: nte-009, text: "delete that last note", intent: note.remove, args: {what: notes}, tags: [llm]}
+  - {id: nte-010, text: "take some notes for me", intent: note.start, args: {}, tags: [llm]}

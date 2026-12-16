@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from tommy import models
+from tommy.notes import DEFAULT_PATH
 from tommy.telemetry.trace import SpanBudget, Stage, TurnPath
 
 DEFAULT_BUDGETS: tuple[SpanBudget, ...] = (
@@ -96,6 +98,8 @@ class Settings(BaseModel):
     # without the wake word. Each reply opens a new window. 0 turns it off (only replies
     # ending in a question then listen for an answer).
     followup_window_ms: int = 8000
+    # While taking notes, how long a silence between two points may be.
+    dictation_window_ms: int = 45_000
     # Wait after Tommy stops talking before listening, so the room's echo of Tommy's
     # own voice isn't taken for the user.
     followup_echo_ms: int = 250
@@ -133,6 +137,9 @@ class Settings(BaseModel):
     # off:       no interruption.
     barge_in: BargeInMode = "wake_word"
     barge_in_min_speech_ms: int = 240
+
+    # ---- Notes ----
+    notes_path: Path = DEFAULT_PATH  # reminders live in the Mac's Reminders app instead
 
     # ---- On-screen orb ----
     orb: bool = True  # show the animated orb while Tommy listens, thinks and speaks

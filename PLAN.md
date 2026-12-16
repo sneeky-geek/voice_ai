@@ -233,6 +233,8 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - [x] On-screen orb: breathes while listening, moves with Tommy's voice, click to interrupt (ADR 0014)
 - [x] Conversation quality: no repeated actions, time/date, two-part requests, corrections, honest refusals; conversation eval (ADR 0015)
 - [x] Fine-tuned 1.7B model as an option, `--llm tuned`: 2.3 GB, 0.3 s replies, accuracy level with Qwen (ADR 0016)
+- [x] Notes, lists and "take notes" mode; reminders in the Mac's Reminders app, timers in Clock (ADR 0017)
+- [ ] Fine-tuning round three: teach the tuned model notes and reminders
 - [ ] Fine-tuning round two (weak spots, valid-actions-only output), then decide whether it becomes the default
 
 ### Phase 4 — Agentic tasks and booking (~3 weeks)

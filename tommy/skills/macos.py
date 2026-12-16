@@ -41,7 +41,11 @@ async def run(*cmd: str, timeout: float = 10.0) -> str:
     proc = await asyncio.create_subprocess_exec(
         *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
     )
-    out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    try:
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
+    except (TimeoutError, asyncio.CancelledError):
+        proc.kill()  # or it could still act later, after we've given up on it
+        raise
     if proc.returncode != 0:
         raise CommandError(f"{cmd[0]} failed: {err.decode().strip()}")
     return out.decode().strip()

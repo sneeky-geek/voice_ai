@@ -98,6 +98,7 @@ class VoiceLoop:
         turn_model: TurnModel | None = None,
         on_turn: Callable[[TurnRecord], None] | None = None,
         started_playback: Callable[[], bool] | None = None,
+        dictating: Callable[[], bool] | None = None,
     ) -> None:
         self._s = settings
         self._wake = wake
@@ -109,6 +110,8 @@ class VoiceLoop:
         self._on_turn = on_turn or (lambda record: None)
         # Did the last turn start music or a video? Then stop listening for follow-ups.
         self._started_playback = started_playback or (lambda: False)
+        # Is the user dictating notes? Then give them longer to think between sentences.
+        self._dictating = dictating or (lambda: False)
         self._listen_from_ns = 0  # ignore mic frames before this (Tommy's own echo)
         self._turn_model = turn_model if settings.turn_detection == "smart" else None
         self._gate = LevelGate(settings.vad_level_gate_db, settings.vad_threshold)
@@ -186,6 +189,8 @@ class VoiceLoop:
         self._wake.reset()
         self._vad.reset()
         window = self._s.followup_window_ms or self._s.no_speech_timeout_ms
+        if self._dictating():
+            window = self._s.dictation_window_ms
         self._endpointer.reset(no_speech_timeout_ms=window if followup else None)
         self._gate.reset()
         self._listen_from_ns = captured_ns + self._s.followup_echo_ms * 1_000_000 if followup else 0
@@ -354,7 +359,7 @@ class VoiceLoop:
         if record.outcome != "ok" or record.ends_conversation or playing:
             return False
         asked = record.response.rstrip().endswith("?")
-        return asked or self._s.followup_window_ms > 0
+        return asked or self._dictating() or self._s.followup_window_ms > 0
 
     async def _collect(self, record: TurnRecord) -> AsyncIterator[str]:
         async for chunk in self._responder(record.transcript, record.trace):

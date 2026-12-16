@@ -6,7 +6,8 @@ from tommy.eval.cases import EvalCase, load_cases
 from tommy.eval.scoring import Prediction, is_correct, missing_args
 from tommy.intents import Intent
 from tommy.router import route, route_all
-from tommy.router.rules import normalize, parse_duration, parse_number
+from tommy.router.rules import normalize
+from tommy.spoken_numbers import parse_duration, parse_number
 
 CASES = load_cases()
 FAST = [c for c in CASES if "fast-path" in c.tags]

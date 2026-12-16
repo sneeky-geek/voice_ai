@@ -11,7 +11,7 @@ from typing import Literal
 from pydantic import Field
 
 from tommy.intents import Intent
-from tommy.skills import macos
+from tommy.skills import macos, reminders
 from tommy.skills.base import Skill, SkillArgs, SkillContext, SkillResult
 from tommy.skills.sites import resolve_site
 
@@ -116,14 +116,23 @@ async def timer_set(args: TimerArgs, ctx: SkillContext) -> SkillResult:
     name = f"{label} timer" if label else "timer"
     duration = describe_duration(args.seconds)
 
-    async def ring() -> None:
-        await asyncio.sleep(args.seconds)
+    started = time.monotonic()
+
+    async def run() -> None:
+        try:
+            in_clock_app = await reminders.start_clock_timer(args.seconds)
+        except Exception:
+            log.exception("couldn't start the timer in the Clock app; keeping it here")
+            in_clock_app = False
+        await asyncio.sleep(max(0.0, args.seconds - (time.monotonic() - started)))
         log.info("%s done", name)
-        await macos.run("afplay", "/System/Library/Sounds/Glass.aiff")
-        if ctx.announce:
+        if not in_clock_app:
+            await macos.run("afplay", "/System/Library/Sounds/Glass.aiff")
+        # Clock rings by itself but can't show a name, so Tommy says which one it was.
+        if ctx.announce and (label or not in_clock_app):
             ctx.announce(f"Your {duration} {name} is done.")
 
-    task = asyncio.create_task(ring())
+    task = asyncio.create_task(run())
     _timers.add(task)
     task.add_done_callback(_timers.discard)
     return SkillResult(f"{duration.capitalize()} {name}, starting now.")

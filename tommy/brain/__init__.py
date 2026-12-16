@@ -17,6 +17,7 @@ from tommy.conversation import is_acknowledgement
 from tommy.intents import Intent
 from tommy.router import route_all
 from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
+from tommy.skills.notes import take_point
 from tommy.telemetry.trace import Stage, TurnPath, TurnTrace
 
 log = logging.getLogger(__name__)
@@ -56,6 +57,15 @@ class Brain:
 
     async def _respond(self, text: str, trace: TurnTrace, asked: bool) -> AsyncIterator[str]:
         """``asked``: the user may be answering Tommy's question, so "yes" means something."""
+        self._ctx.heard = text
+        point = take_point(text, self._ctx)
+        if point is not None:  # dictating notes: no model, and no reply until "done"
+            trace.path = TurnPath.FAST
+            trace.mark(Stage.ROUTED)
+            if point:
+                yield point
+            return
+
         if not asked and is_acknowledgement(text):
             # "Okay", "cool": nothing to do. A small model would redo its last action.
             trace.path = TurnPath.FAST

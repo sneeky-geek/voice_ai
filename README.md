@@ -71,6 +71,30 @@ ant auth login        # or set ANTHROPIC_API_KEY
 uv run tommy --llm claude
 ```
 
+### Notes, reminders and Mac timers
+
+- "Jot down that the garage code is 4417", "what did I note about the garage?"
+- "Add milk to my shopping list", "what's on my shopping list?"
+- "Take notes", then any number of sentences, then "done"
+- "Remind me to call the bank tomorrow at 5" (saved in the Reminders app)
+
+These need `qwen3.5:4b` or Claude for now: the fine-tuned model hasn't learned them yet.
+Notes are kept in `~/Library/Application Support/Tommy/notes.db`.
+
+**Setup.** The first reminder makes macOS ask whether Tommy may control Reminders: allow it.
+For timers in the Clock app, add the shortcut once:
+
+```bash
+open "shortcuts/Tommy Timer.shortcut"   # then click Add Shortcut
+```
+
+Adding it loses the timer's length, so set that by hand: double-click Tommy Timer in the
+Shortcuts app, right-click the length in the last step, choose **Select Variable** and click
+**Numbers**. Then change the unit to **seconds**. It must read "Start timer for Numbers
+seconds"; with minutes, a 5-minute timer would run for 5 hours.
+
+Without it, timers still work but run inside Tommy and are lost when it quits.
+
 ### Spotify
 
 To play songs, playlists and your Liked Songs, Tommy controls Spotify through the
@@ -141,6 +165,7 @@ tommy/            the app
   intents.py      intents Tommy understands + permission tiers
   config.py       settings and latency budgets
 evals/            eval set (cases.yaml) and recording script
+shortcuts/        the shortcut that starts timers in the Clock app
 training/         fine-tuning Tommy's own small model
 tests/            unit tests
 docs/             design docs and ADRs

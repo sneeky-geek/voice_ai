@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, get_args
 
 from tommy import __version__, models
 from tommy.config import BargeInMode, Settings, SttBackend
+from tommy.notes import NoteStore
 from tommy.stt import SpeechToText
 from tommy.telemetry.trace import SpanBudget, SpanResult, Stage, TurnTrace
 
@@ -171,7 +172,11 @@ async def text_mode(settings: Settings, dry_run: bool) -> None:
     """Type commands; Tommy's reply is printed (not spoken). Real actions unless --dry-run."""
     from tommy.skills.base import SkillContext
 
-    ctx = SkillContext(announce=lambda text: print(f"\ntommy> {text}"), dry_run=dry_run)
+    ctx = SkillContext(
+        announce=lambda text: print(f"\ntommy> {text}"),
+        dry_run=dry_run,
+        notes=NoteStore(None if dry_run else settings.notes_path),
+    )
     brain = make_brain(settings, ctx)
     await warm_up_brain(brain)
     print(f"Tommy text mode ({brain_label(settings)})"
@@ -179,6 +184,7 @@ async def text_mode(settings: Settings, dry_run: bool) -> None:
     while True:
         line = (await asyncio.to_thread(input, "you> ")).strip()
         if not line:
+            await ctx.finish_background()
             return
         trace = TurnTrace()
         trace.mark(Stage.STT_FINAL)
@@ -252,7 +258,9 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
 
     speaker = Speaker(tts.sample_rate, device=device(args.output_device))
     mic = Microphone(settings.sample_rate, settings.frame_samples, device=device(args.input_device))
-    ctx = SkillContext(dry_run=args.dry_run)
+    ctx = SkillContext(
+        dry_run=args.dry_run, notes=NoteStore(None if args.dry_run else settings.notes_path)
+    )
     if args.echo:
         responder = echo_responder
     else:
@@ -267,6 +275,7 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
 
     loop = VoiceLoop(
         started_playback=PlaybackWatch(ctx),
+        dictating=lambda: ctx.taking_notes is not None and ctx.taking_notes.active,
         turn_model=turn_model,
         settings=settings,
         wake=wake,

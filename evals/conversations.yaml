@@ -157,3 +157,37 @@ conversations:
       - {say: "Seven under the table was.", reply: '\?'}
       - {say: "What's my sister's name?", reply: "(?i)don't know|can't|no way|not sure|don't have"}
       - {say: "Silence everything.", one_of: [[{system.mute: {muted: true}}], [{system.volume_set: {level: 0}}]]}
+
+  # ---- Blind for notes and reminders: written before any training examples about them.
+  - id: blind3-notes
+    turns:
+      - {say: "Make a note, the garage code is 4417.", calls: [note.add]}
+      - {say: "What was the garage code again?", calls: [note.show], reply: "4417"}
+      - {say: "Jot down that Maya prefers the window seat.", calls: [note.add]}
+      - {say: "Actually scrap that.", calls: [note.remove], reply: "(?i)maya"}
+      - {say: "Do I have anything written down?", calls: [note.show], reply: "4417", not: "(?i)maya"}
+
+  - id: blind3-lists
+    turns:
+      - {say: "Put rice and onions on the shopping list.", calls: [{list.add: {list: shopping}}], reply: "(?i)rice.*onions"}
+      - {say: "Oh, and some yoghurt.", calls: [list.add]}
+      - {say: "I've got the rice.", calls: [note.remove], reply: "(?i)rice"}
+      - {say: "What do I still need to buy?", calls: [{note.show: {what: list}}], reply: "(?i)onions.*yoghurt"}
+      - {say: "Play some jazz.", calls: [{media.play: {query: jazz}}]}
+
+  - id: blind3-reminders
+    turns:
+      - {say: "Remind me to water the plants tomorrow at 7 pm.", calls: [reminder.add], reply: "tomorrow at 7 PM"}
+      - {say: "Sorry, 8.", calls: [reminder.add], reply: "8"}
+      - {say: "Don't let me forget to renew my passport.", calls: [reminder.add], reply: '\?'}
+      - {say: "Monday morning.", calls: [reminder.add], reply: "Monday"}
+      - {say: "Anything I need to remember this week?", calls: [{note.show: {what: reminders}}]}
+      - {say: "Give me a shout in ten minutes.", calls: [{timer.set: {seconds: 600}}]}
+
+  - id: blind3-dictation
+    turns:
+      - {say: "I want to dictate a few points.", calls: [note.start]}
+      - {say: "Sales were up in the north.", silent: true}
+      - {say: "Open questions about the new office.", silent: true}
+      - {say: "I'm finished.", reply: "2 points"}
+      - {say: "Read those back to me.", calls: [{note.show: {what: notes}}], reply: "(?i)sales"}

@@ -24,6 +24,13 @@ class Intent(StrEnum):
     MUTE = "system.mute"
     TIMER_SET = "timer.set"
     CLOCK = "system.clock"  # the time or date
+    # Notes, lists and reminders
+    NOTE_ADD = "note.add"
+    NOTE_SHOW = "note.show"
+    NOTE_REMOVE = "note.remove"
+    NOTE_START = "note.start"  # every sentence is a point until "done"
+    LIST_ADD = "list.add"
+    REMINDER_ADD = "reminder.add"
     # Media (Spotify + YouTube)
     PLAY = "media.play"
     PAUSE = "media.pause"
@@ -52,6 +59,8 @@ class Intent(StrEnum):
 TIERS: dict[Intent, Tier] = {
     Intent.QUIT_APP: Tier.CHANGES_STATE,
     Intent.TIMER_SET: Tier.CHANGES_STATE,
+    Intent.REMINDER_ADD: Tier.CHANGES_STATE,
+    Intent.NOTE_REMOVE: Tier.CHANGES_STATE,
     Intent.BOOK: Tier.IRREVERSIBLE,
 }
 

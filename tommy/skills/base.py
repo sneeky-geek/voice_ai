@@ -11,14 +11,17 @@ fast path and the LLM path can never disagree about names or arguments.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+import time
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from tommy.intents import Intent, Tier, tier_of
+from tommy.notes import NoteStore
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +48,20 @@ class SkillCall:
 
 
 @dataclass
+class TakingNotes:
+    """ "Take notes" is on. It lapses when the user goes quiet, so a command given much
+    later isn't written down as a point."""
+
+    count: int = 0
+    last: float = field(default_factory=time.monotonic)
+    LAPSES_AFTER_S = 90.0
+
+    @property
+    def active(self) -> bool:
+        return time.monotonic() - self.last < self.LAPSES_AFTER_S
+
+
+@dataclass
 class SkillContext:
     """What a skill may use besides its arguments."""
 
@@ -53,6 +70,32 @@ class SkillContext:
     # Evals: record calls instead of acting.
     dry_run: bool = False
     calls: list[SkillCall] = field(default_factory=list)
+    # What the user said this turn, word for word. Notes are saved from this.
+    heard: str = ""
+    # In memory unless the app gives a file, so tests and evals can't touch real notes.
+    notes: NoteStore = field(default_factory=NoteStore)
+    taking_notes: TakingNotes | None = None
+    last_added: tuple[str, str] | None = None  # ("note" | "reminder", text), for "delete that"
+    background: set[asyncio.Task[None]] = field(default_factory=set)
+
+    def in_background(self, work: Coroutine[Any, Any, None], if_it_fails: str) -> None:
+        """Do slow work after answering. Tommy speaks up if it fails."""
+
+        async def guarded() -> None:
+            try:
+                await work
+            except Exception:
+                log.exception("background work failed")
+                if self.announce:
+                    self.announce(if_it_fails)
+
+        task = asyncio.create_task(guarded())
+        self.background.add(task)
+        task.add_done_callback(self.background.discard)
+
+    async def finish_background(self, timeout: float = 10.0) -> None:
+        if self.background:
+            await asyncio.wait(self.background, timeout=timeout)
 
 
 Handler = Callable[[Any, SkillContext], Awaitable[SkillResult]]
