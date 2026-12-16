@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** SQLite (built into Python), AppleScript for Reminders, macOS Shortcuts for Clock.
 - **Files:** `tommy/notes.py`, `tommy/when.py`, `tommy/spoken_numbers.py`, `tommy/skills/notes.py`, `tommy/skills/reminders.py`, `scripts/make_timer_shortcut.py`, `shortcuts/`, `tests/test_notes.py` (all new); brain, pipeline, timer skill, Kokoro, config and app changes; `evals/cases.yaml`, `evals/conversations.yaml` (blind3), `docs/adr/0017-notes-and-reminders.md`
 - **Metrics:** real Reminders app, with training running: save 0.7 s, read 1.4 s, tick off 0.8 s, none of which delays the reply when saving. Clock timers: 5, 6 and 7 s timers recorded correctly; 0.35 s to start, 5 s the first time. Accuracy with the language model not measured yet.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** a33adbe
 - **Follow-ups:** make the shortcut import without the manual step; measure on Qwen; teach the tuned model in round three; try dictation by voice.
 
 ### 2026-12-16 07:16 IST — A small language model fine-tuned for Tommy
