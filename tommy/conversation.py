@@ -28,6 +28,12 @@ _DONE = re.compile(
     r"no(?:pe)?(?:,? that'?s (?:all|it))?|never ?mind"
     r")(?:[, ]+(?:tommy|jarvis))?[.!]*$"
 )
+_ACK = re.compile(
+    r"^(?:(?:ok(?:ay)?|cool|al ?right|all right|great|nice|good|perfect|awesome|amazing|got it"
+    r"|gotcha|i see|right|sure|ye(?:s|ah|p)|yup|fine|sounds good|very|wow|oh|and|that'?s"
+    r"|h?mm+|um+|uh+)"
+    r"[,.! ]*)+$"
+)
 _FILLER_ONLY = re.compile(r"^(?:\s*(?:um+|uh+|er+|erm|hmm+|mm+|ah+|oh)[,.!?]*)+\s*$")
 _WAKE_PREFIX = re.compile(r"^\s*(?:hey|hi|ok(?:ay)?)[,]?\s+(?:tommy|jarvis)[,.!?]?\s*", re.I)
 
@@ -35,6 +41,11 @@ _WAKE_PREFIX = re.compile(r"^\s*(?:hey|hi|ok(?:ay)?)[,]?\s+(?:tommy|jarvis)[,.!?
 def says_goodbye(text: str) -> bool:
     """The user is wrapping up ("thanks", "that's all", "bye")."""
     return bool(_DONE.match(text.strip().lower()))
+
+
+def is_acknowledgement(text: str) -> bool:
+    """Only "okay", "cool", "got it": the user heard Tommy and wants nothing done."""
+    return bool(_ACK.match(text.strip().lower()))
 
 
 def is_filler(text: str) -> bool:

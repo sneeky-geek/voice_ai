@@ -56,6 +56,9 @@ async def _once(text: str) -> AsyncIterator[str]:
     yield text
 
 
+SILENT_DB = -120.0
+
+
 class State(StrEnum):
     IDLE = "idle"
     LISTENING = "listening"
@@ -69,7 +72,7 @@ class TurnRecord:
     transcript: str = ""
     response: str = ""
     interrupted: bool = False
-    outcome: str = "ok"  # ok | no_speech | empty_transcript | error
+    outcome: str = "ok"  # ok | no_speech | empty_transcript | cancelled | error
     holds: int = 0  # times Tommy waited because the words sounded unfinished
     resumed: bool = False  # this response task handed the turn back to listening
     audio: AudioFrame | None = field(default=None, repr=False)  # what STT last heard
@@ -144,6 +147,8 @@ class VoiceLoop:
         self._deciding = False
         self._held: list[tuple[float, int]] = []
         self._last_text = ""  # transcript of the turn audio before a hold
+        self.mic_db = SILENT_DB  # loudness of the latest listening frame
+        self._announcing = ""
         self._record: TurnRecord | None = None
         self._task: asyncio.Task[None] | None = None
         self._announcements: set[asyncio.Task[None]] = set()
@@ -191,6 +196,7 @@ class VoiceLoop:
         self._deciding = False
         self._held = []
         self._last_text = ""
+        self.mic_db = SILENT_DB
         self.state = State.LISTENING
         if self._earcon is not None and not replay and not followup:
             self._speaker.play(self._earcon)
@@ -210,7 +216,7 @@ class VoiceLoop:
         """Buffer a turn frame; return its VAD probability, ignoring speech too quiet to
         be the user (background talk)."""
         raw = self._vad.speech_prob(frame) if prob is None else prob
-        level = frame_db(frame)
+        level = self.mic_db = frame_db(frame)
         self._buffer.append(frame)
         self._levels.append(level)
         self._raw.append(raw)
@@ -388,6 +394,32 @@ class VoiceLoop:
             task.cancel()
         self._start_listening(captured_ns, replay=replay)
 
+    def tap(self) -> None:
+        """The on-screen orb was clicked: cut in while Tommy talks, otherwise cancel."""
+        if self.state is State.SPEAKING:
+            self._interrupt(time.perf_counter_ns())
+        elif self.state in (State.LISTENING, State.THINKING) and self._record is not None:
+            log.info("cancelled")
+            record, task = self._record, self._task
+            self._task = None
+            self._deciding = False
+            record.outcome = "cancelled"
+            if task is None:
+                self._finish_turn(record)
+                return
+            task.cancel()  # its cleanup logs the turn
+            self.state = State.IDLE
+            self._record = None
+            self._wake.reset()
+
+    @property
+    def captions(self) -> tuple[str, str]:
+        """(what the user said, what Tommy is saying) right now."""
+        if self._announcing:
+            return "", self._announcing
+        record = self._record
+        return (record.transcript, record.response) if record else ("", "")
+
     # ------------------------------------------------------------------ announcements
 
     def announce(self, text: str) -> None:
@@ -402,12 +434,14 @@ class VoiceLoop:
     async def _announce(self, text: str) -> None:
         while self.state is not State.IDLE:
             await asyncio.sleep(0.1)
+        self._announcing = text
         self._enter_speaking()
         try:
             async for chunk in self._tts.synthesize(_once(text)):
                 self._speaker.play(chunk)
             await self._speaker.wait_until_done()
         finally:
+            self._announcing = ""
             if self._current_state() is State.SPEAKING and self._task is None:
                 self.state = State.IDLE
                 self._wake.reset()

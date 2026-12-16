@@ -15,18 +15,19 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import anthropic
 
-from tommy.skills.base import SkillContext, SkillRegistry
+from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
 from tommy.telemetry.trace import Stage, TurnTrace
 
 log = logging.getLogger(__name__)
 
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 NOT_SIGNED_IN = "I'm not connected to Claude yet. Run ant auth login to sign in."
+GOOGLE_TOOL = "open_google_search"  # our "show me the results in Chrome" skill
 MAX_STEPS = 6  # tool-call rounds per user turn
 
 SYSTEM_PROMPT = """\
@@ -70,7 +71,11 @@ class ClaudeBrain:
         self._timeout = conversation_timeout_s
         self._client = client or anthropic.AsyncAnthropic(max_retries=1)
         self._tools: list[Any] = [
-            *registry.tool_params(),
+            # Claude's own web search is also called "web_search", and names must be unique.
+            *(
+                {**t, "name": GOOGLE_TOOL} if t["name"] == "web_search" else t
+                for t in registry.tool_params()
+            ),
             {"type": "web_search_20260318", "name": "web_search", "max_uses": 3},
         ]
         self._messages: list[Any] = []
@@ -87,7 +92,9 @@ class ClaudeBrain:
         stamp = time.strftime("%a %d %b %Y, %H:%M %Z")
         self._messages.append({"role": "user", "content": f"[{stamp}] {user_text}"})
 
-    def remember_fast_path(self, user_text: str, reply: str) -> None:
+    def remember_fast_path(
+        self, user_text: str, reply: str, calls: Sequence[SkillCall] = ()
+    ) -> None:
         """Record a fast-path exchange so follow-ups like 'turn it up' have context."""
         if time.monotonic() - self._last_turn > self._timeout:
             self._messages = []
@@ -173,16 +180,19 @@ class ClaudeBrain:
             "output_config": {"effort": self._effort},
             # Cache the stable prefix (tools + system + earlier turns).
             "cache_control": {"type": "ephemeral"},
-            # If Claude declines for policy reasons, retry on the recommended fallback model.
-            "betas": [FALLBACK_BETA],
-            "fallbacks": "default",
         }
+        if "haiku" not in self._model:  # Haiku has no fallback model
+            # If Claude declines for policy reasons, retry on the recommended fallback model.
+            request["betas"] = [FALLBACK_BETA]
+            request["fallbacks"] = "default"
         if self._fast:
             request["speed"] = "fast"
         return request
 
     async def _run_tool(self, block: Any, trace: TurnTrace) -> dict[str, Any]:
-        skill = self._registry.by_tool_name(block.name)
+        skill = self._registry.by_tool_name(
+            "web_search" if block.name == GOOGLE_TOOL else block.name
+        )
         if skill is None:
             return _tool_error(block.id, f"unknown tool {block.name}")
         if not isinstance(block.input, dict):

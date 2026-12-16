@@ -54,7 +54,16 @@ else goes to a small model running on your Mac through [Ollama](https://ollama.c
 ollama pull qwen3.5:4b   # once, ~4 GB
 ```
 
-Keep the Ollama app running. To use Claude instead (more accurate, billed per command):
+Keep the Ollama app running.
+
+There is also a smaller, faster model trained for Tommy (2.3 GB of memory, replies in about
+0.3 s, weaker on facts). Build it with [training/README.md](training/README.md), then run:
+
+```bash
+uv run tommy --llm tuned
+```
+
+To use Claude instead (more accurate, billed per command):
 
 ```bash
 brew install anthropics/tap/ant
@@ -104,6 +113,9 @@ uv run python evals/run_audio_evals.py     # spoken commands x clean/noise/babbl
 uv run python evals/run_audio_evals.py --check  # fail if worse than evals/baselines/audio.json
 uv run python evals/run_audio_evals.py --limit 10 --conditions clean --no-llm  # quick check
 uv run tommy --save-audio                  # keep each turn's audio (logs/turn_audio/)
+uv run python evals/run_conversations.py   # test whole conversations (free, about 3 minutes)
+uv run tommy --orb-demo                    # preview the on-screen orb (no microphone)
+uv run tommy --no-orb                      # run without the orb
 uv run tommy --no-conversation             # wake word before every command
 uv run tommy --followup-s 12               # wait longer for a follow-up (default 8 s)
 uv run python scripts/voice_samples.py     # hear the voice options, then: --voice "<name>"
@@ -129,6 +141,7 @@ tommy/            the app
   intents.py      intents Tommy understands + permission tiers
   config.py       settings and latency budgets
 evals/            eval set (cases.yaml) and recording script
+training/         fine-tuning Tommy's own small model
 tests/            unit tests
 docs/             design docs and ADRs
 ```

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
 import numpy as np
 import pytest
@@ -13,7 +13,7 @@ from tommy.audio import AudioFrame
 from tommy.config import Settings
 from tommy.pipeline import State, TurnRecord, VoiceLoop
 from tommy.stt import Transcript
-from tommy.telemetry.trace import Stage, TurnPath
+from tommy.telemetry.trace import Stage, TurnPath, TurnTrace
 from tommy.wakeword import WakeEvent
 
 # Frame "content" is encoded in the first sample so fakes know what they're hearing.
@@ -443,3 +443,79 @@ async def test_conversation_off_goes_back_to_the_wake_word() -> None:
     loop, _ = make_chat(ScriptedSTT("open chrome"), followup_window_ms=0)
     await Clock().feed(loop, [WAKE, *SAY])
     await until(loop, State.IDLE)
+
+
+# ---------------------------------------------------------------- clicks on the orb
+
+
+async def eventually(check: Callable[[], bool]) -> None:
+    for _ in range(200):
+        if check():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("timed out")
+
+
+async def test_tap_while_speaking_interrupts_and_listens() -> None:
+    speaker = FakeSpeaker(hold=True)
+    loop, turns = make_loop(speaker)
+    await feed(loop, [WAKE, SPEECH, SPEECH, SPEECH, *[SILENCE] * 8])
+    await eventually(lambda: bool(speaker.played))
+    assert loop.captions == ("play coldplay", "You said: play coldplay")
+    loop.tap()
+    assert speaker.stopped == 1
+    assert loop.state is State.LISTENING
+    await eventually(lambda: len(turns) == 1)
+    assert turns[0].interrupted
+
+
+async def test_tap_while_listening_cancels() -> None:
+    loop, turns = make_loop(FakeSpeaker())
+    await feed(loop, [WAKE, SPEECH])
+    loop.tap()
+    assert loop.state is State.IDLE
+    assert [t.outcome for t in turns] == ["cancelled"]
+    assert loop.captions == ("", "")
+
+
+async def test_tap_while_thinking_cancels_without_replying() -> None:
+    speaker = FakeSpeaker()
+    loop, turns = make_loop(speaker)
+    kinds = [WAKE, SPEECH, SPEECH, SPEECH, *[SILENCE] * 8]
+    for i, kind in enumerate(kinds):
+        loop.process_frame(frame(kind), captured_ns=i * 80_000_000)
+    await asyncio.sleep(0)
+    assert str(loop.state) == "thinking"
+    loop.tap()
+    assert str(loop.state) == "idle"
+    await eventually(lambda: len(turns) == 1)
+    assert turns[0].outcome == "cancelled" and not speaker.played
+
+
+async def test_tap_when_idle_does_nothing() -> None:
+    loop, turns = make_loop(FakeSpeaker())
+    loop.tap()
+    assert loop.state is State.IDLE and not turns
+
+
+async def test_saying_nothing_back_keeps_the_conversation_open() -> None:
+    async def quiet(text: str, trace: TurnTrace) -> AsyncIterator[str]:
+        trace.mark(Stage.ROUTED)
+        return
+        yield ""
+
+    speaker = QuietSpeaker()
+    loop, turns = make_loop(speaker, followup_window_ms=8000)
+    loop._responder = quiet
+    await feed(loop, [WAKE, SPEECH, SPEECH, SPEECH, *[SILENCE] * 8])
+    await eventually(lambda: len(turns) == 1)
+    assert not speaker.played
+    assert str(loop.state) == "listening"
+
+
+class QuietSpeaker(FakeSpeaker):
+    """Like the real one: waiting returns at once when nothing was played."""
+
+    async def wait_until_done(self) -> None:
+        if self.played:
+            await super().wait_until_done()

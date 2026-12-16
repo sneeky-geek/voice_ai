@@ -42,6 +42,50 @@ Rules:
 
 ## Log
 
+### 2026-12-16 07:16 IST — A small language model fine-tuned for Tommy
+- **Phase:** 3 (ADR 0016)
+- **Type:** feat
+- **Summary:** Trained our own 1.7B model on simulated Tommy conversations. It replies about five times faster than Qwen3.5 4B and uses far less memory, with about the same accuracy. Optional for now: `uv run tommy --llm tuned`.
+- **How it works:** `training/make_data.py` plays a pretend user and writes 6,000 examples (conversation so far → right reply), dropping any that resemble an eval sentence. `training/train.py` trains a small LoRA add-on on Qwen3-1.7B, counting mistakes only on Tommy's replies. The add-on is merged, shrunk to 4-bit and loaded into Ollama. `TunedBrain` sends the same short prompt used in training and reads back text or `> action {json}` lines.
+- **Tech used:** mlx-lm (LoRA on Apple GPUs), Qwen3-1.7B (Apache 2.0), Ollama raw mode with int4 weights.
+- **Files:** `training/` (new), `tommy/brain/compact.py` (new), `tommy/brain/tuned.py` (new), `tommy/config.py`, `tommy/app.py`, `evals/run_conversations.py`, `evals/run_evals.py`, `tests/test_tuned_brain.py`, `pyproject.toml`, `docs/adr/0016-fine-tuned-local-model.md`, PLAN.md, README.md, ARCHITECTURE.md
+- **Metrics:** Qwen3.5 4B → tuned: conversations 90/98 → 92/98; single commands 81/88 → 79/88; median conversation reply 1602 → 294 ms; memory 6.1–12.6 → 2.3 GB. Training took 100 min at 5.3 GB peak; validation loss 5.66 → 0.018. Tests 320.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** try it in real spoken conversations; round two on weak spots (unclear fragments, "play it", complaints); allow only valid actions in its output; new blind test sentences.
+
+### 2026-12-16 01:54 IST — Fix: Tommy repeated actions and gave poor answers in conversation
+- **Phase:** 3 (user feedback; ADR 0015)
+- **Type:** fix + test
+- **Summary:** In a real conversation Tommy redid old actions on "okay", didn't know the time, did half of two-part requests and made excuses when corrected. Added a conversation test built from that session and fixed the causes.
+- **How it works:** Acknowledgements get no reply unless Tommy just asked a question. Time, date, known websites and "do X and Y" run as rules. The prompt is now a decision list, with an explicit "can't do that" action for requests no skill covers. Interrupting keeps the conversation (it used to wipe it); history is capped at 12 turns. "No, I meant pizza" is no longer taken as cancel. Claude option: unique tool names, and no fallback setting for Haiku (not tested against the live API).
+- **Tech used:** regex rules, Qwen3.5 4B via Ollama, YAML conversation tests.
+- **Files:** `tommy/brain/`, `tommy/router/rules.py`, `tommy/conversation.py`, `tommy/skills/` (`sites.py` new), `tommy/intents.py`, `evals/conversations.yaml`, `evals/run_conversations.py` (new), `evals/cases.yaml`, `evals/baselines/router.json`, tests, `docs/adr/0015-conversation-quality.md`, PLAN.md, README.md
+- **Metrics:** conversation turns right 30/48 (62%) → 46/48; 71/75 (95%) including 27 turns written after tuning (22/27 on first try, two of those misses were scorer errors). Single commands 92% → 92%. Median reply in the conversation test 1.7 s → 1.4 s (different mix of turns). Swap was nearly full (12.9 of 13.3 GB) during the run.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** smaller build of the local model or Claude Haiku for better answers and speed; scrolling and clicking (the user tried "scroll down"); ignore misheard fragments.
+
+### 2026-12-16 01:33 IST — Default voice is now af_heart
+- **Phase:** 3 (user feedback)
+- **Type:** decision
+- **Summary:** Tommy speaks with `af_heart` by default instead of `am_michael`, as the user chose. `--voice` still overrides it.
+- **How it works:** one setting, `tts_voice` in `tommy/config.py`. The loudness levelling applies as before.
+- **Tech used:** Kokoro-82M; `af_heart` is its top-rated voice (A, vs C+ for `am_michael`).
+- **Files:** `tommy/config.py`, `scripts/voice_samples.py`, PLAN.md
+- **Metrics:** n/a
+- **Commit / PR:** not committed yet
+- **Follow-ups:** none
+
+### 2026-12-16 01:28 IST — On-screen orb: breathing, voice-reactive, clickable
+- **Phase:** 3 (user feedback; ADR 0014)
+- **Type:** feat
+- **Summary:** An animated orb appears at the bottom of the screen whenever Tommy is active. It breathes while listening, swirls while thinking and moves with Tommy's voice while speaking, with captions. Clicking it interrupts or cancels.
+- **How it works:** The orb is a separate process, so drawing can't delay the voice loop. A thread reads the loop's state, mic loudness and captions, plus the audio block the speaker is playing, 30 times a second. It splits that audio into low, middle and high bands (FFT) and sends changes as JSON lines. The page smooths them and draws with a WebGL shader. `VoiceLoop.tap()` handles clicks: interrupt while speaking, cancel while listening or thinking. The window never takes keyboard focus and only the orb catches clicks.
+- **Tech used:** WebGL in a web page (reusable in the Windows app), PyObjC `NSPanel` + `WKWebView` for the Mac window, numpy FFT, JSON over stdin/stdout.
+- **Files:** `tommy/ui/` (new: `orb.html`, `overlay.py`, `mac_host.py`, `demo.py`), `tommy/pipeline.py` (`tap`, `captions`, `mic_db`), `tommy/audio/io.py` (`now_playing`), `tommy/app.py` (`--no-orb`, `--orb-demo`), `tommy/config.py`, `pyproject.toml`, tests, `docs/adr/0014-on-screen-orb.md`, PLAN.md, README.md
+- **Metrics:** orb ready in 0.4 s; about 33% of one CPU core while visible (three processes), none while idle; about 160 MB memory. Tests 282 → 292.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** watch it in a real spoken conversation; Windows host (WebView2); captions timed to the audio instead of an estimated pace.
+
 ### 2026-12-15 12:13 IST — Conversation mode and smoother speech
 - **Phase:** 3 (user feedback; ADR 0013)
 - **Type:** feat + fix

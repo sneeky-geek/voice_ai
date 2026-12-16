@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import urllib.parse
 
 from pydantic import Field
@@ -9,6 +10,9 @@ from pydantic import Field
 from tommy.intents import Intent
 from tommy.skills import macos
 from tommy.skills.base import NoArgs, Skill, SkillArgs, SkillContext, SkillResult
+from tommy.skills.sites import resolve_site
+
+log = logging.getLogger(__name__)
 
 
 class SearchArgs(SkillArgs):
@@ -20,6 +24,9 @@ class UrlArgs(SkillArgs):
 
 
 async def web_search(args: SearchArgs, ctx: SkillContext) -> SkillResult:
+    if site := resolve_site(args.query):  # "search for gmail": they want Gmail itself
+        await macos.open_url(site)
+        return SkillResult(f"Opening {args.query}.")
     q = urllib.parse.quote_plus(args.query)
     await macos.open_url(f"https://www.google.com/search?q={q}")
     return SkillResult(f"Searching for {args.query}.")
@@ -55,12 +62,27 @@ async def thanks(args: NoArgs, ctx: SkillContext) -> SkillResult:
     return SkillResult("Anytime.")
 
 
+class UnsupportedArgs(SkillArgs):
+    request: str = Field(description="What the user asked for, in a few words")
+
+
+async def unsupported(args: UnsupportedArgs, ctx: SkillContext) -> SkillResult:
+    log.info("can't do yet: %s", args.request)  # worth reading when choosing what to build
+    return SkillResult("Sorry, I can't do that yet.")
+
+
 SKILLS = [
-    Skill(Intent.WEB_SEARCH, "Open a Google search in Chrome. Call when the user asks to "
-          "search, google or look something up and wants to see results, not a spoken answer.",
+    Skill(Intent.WEB_SEARCH, "Open a Google search in Chrome. Call only when the user asks to "
+          "search, google or look something up, or for live information (weather, news, "
+          "scores, prices). Never for facts, sums or definitions: answer those yourself.",
           SearchArgs, web_search),
     Skill(Intent.OPEN_URL, "Open a website in Chrome, e.g. 'open github', 'go to gmail'. Use "
           "the site's real address.", UrlArgs, open_url),
+    # Small models pick the nearest tool when none fits, so "can't do it" is a tool too.
+    Skill(Intent.UNSUPPORTED, "Call when the user wants an action that no other function "
+          "does, for example sending or reading messages and email, calling someone, "
+          "scrolling, clicking, typing, controlling devices, booking or paying. Use this "
+          "instead of a function that only comes close.", UnsupportedArgs, unsupported),
     Skill(Intent.CONFIRM, "", NoArgs, confirm, expose_to_llm=False),
     Skill(Intent.CANCEL, "", NoArgs, cancel, expose_to_llm=False),
     Skill(Intent.HELP, "", NoArgs, help_, expose_to_llm=False),

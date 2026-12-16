@@ -124,7 +124,7 @@ class Settings(BaseModel):
     whisper_repo: str = models.WHISPER_REPO
 
     # ---- Text-to-speech ----
-    tts_voice: str = "am_michael"
+    tts_voice: str = "af_heart"  # Kokoro's top-rated voice; the user's pick
     tts_speed: float = Field(default=1.0, gt=0.5, lt=2.0)
 
     # ---- Barge-in (interrupting Tommy while it speaks) ----
@@ -134,9 +134,14 @@ class Settings(BaseModel):
     barge_in: BargeInMode = "wake_word"
     barge_in_min_speech_ms: int = 240
 
+    # ---- On-screen orb ----
+    orb: bool = True  # show the animated orb while Tommy listens, thinks and speaks
+
     # ---- Brain ----
     # local: a model on this Mac via Ollama (free, offline). claude: Claude API (billed).
-    llm_backend: Literal["local", "claude"] = "local"
+    # tuned: our own fine-tuned small model, also via Ollama (training/README.md).
+    llm_backend: Literal["local", "tuned", "claude"] = "local"
+    tuned_model: str = "tommy-1.7b"
     local_model: str = "qwen3.5:4b"
     ollama_host: str = "http://localhost:11434"
     # Claude settings (used when llm_backend is "claude")

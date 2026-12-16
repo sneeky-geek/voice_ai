@@ -14,6 +14,7 @@ from typing import Any
 
 from tommy.intents import Intent
 from tommy.skills.macos import resolve_app
+from tommy.skills.sites import resolve_site
 
 
 @dataclass(frozen=True)
@@ -25,8 +26,9 @@ class Route:
 # ----------------------------------------------------------------------------- normalizing
 
 _FILLERS_START = re.compile(
-    r"^(?:(?:hey |ok |okay )?tommy[, ]+|please |can you |could you |would you |will you "
-    r"|i want to |i'd like to |go ahead and |just )+"
+    r"^(?:(?:hey |ok |okay )?tommy[, ]+|uh+ |um+ |so |well |ok |okay |alright "
+    r"|please |can you |could you |would you |will you |i want to |i'd like to "
+    r"|go ahead and |just )+"
 )
 _FILLERS_END = re.compile(r"(?: please| for me| now| thanks| thank you)+$")
 
@@ -132,12 +134,20 @@ def _exact(intent: Intent, *phrases: str, **args: Any) -> Rule:
     return rule(match)
 
 
-_exact(Intent.CONFIRM, r"(?:yes|yeah|yep|sure)(?: confirm| go ahead| do it| please)?", "confirm",
+_exact(Intent.CONFIRM, r"(?:yes|yeah|yep|sure)(?: confirm| go ahead| do it| please)", "confirm",
        "go ahead", "do it")  # fmt: skip
 _exact(Intent.CANCEL, "cancel", "cancel that", "never ?mind", "forget it", "stop",
-       r"no(?: don't| do not)?(?: \w+)*")  # fmt: skip
+       r"no(?: (?:don't|do not|stop|cancel)(?: \w+)*)?")  # fmt: skip
 _exact(Intent.HELP, "what can you do", "help", "what do you do")
 _exact(Intent.SMALLTALK, "thanks(?: tommy)?", "thank you(?: tommy)?", "cheers")
+
+_exact(Intent.CLOCK, r"what(?:'s| is)(?: the)?(?: current)? time(?: is it)?(?: right)?",
+       r"what time is it(?: right)?", "tell me the time", r"(?:do you )?have the time",
+       show="time")  # fmt: skip
+_exact(Intent.CLOCK, r"what(?:'s| is)(?: the| today's)(?: current)? date(?: today)?",
+       r"what(?:'s| is) today(?:'s date)?", r"what day is (?:it|today)(?: today)?",
+       r"what(?:'s| is) the day(?: today)?", "what date is it(?: today)?",
+       show="date")  # fmt: skip
 
 _exact(Intent.PAUSE, r"(?:pause|stop)(?: the)?(?: music| song| playback| it)?")
 _exact(Intent.RESUME, "resume", r"continue(?: playing)?", r"play(?: music)?", "unpause",
@@ -193,10 +203,11 @@ def open_thing(t: str) -> Route | None:
     target = m.group("x")
     if _DOMAIN.match(target):
         return Route(Intent.OPEN_URL, {"url": target})
-    if m.group("verb") == "go to":  # "go to gmail" is a website; let Claude find the address
-        return None
-    app = resolve_app(target)
-    return Route(Intent.OPEN_APP, {"app": app}) if app else None
+    site = resolve_site(target)
+    app = None if m.group("verb") == "go to" else resolve_app(target)
+    if app:
+        return Route(Intent.OPEN_APP, {"app": app})
+    return Route(Intent.OPEN_URL, {"url": site}) if site else None  # else the LLM decides
 
 
 @rule
@@ -232,6 +243,8 @@ _WEB = re.compile(
 @rule
 def web_search(t: str) -> Route | None:
     m = _WEB.match(t)
+    if m and (site := resolve_site(m.group("q"))):
+        return Route(Intent.OPEN_URL, {"url": site})  # "search for youtube": they want the site
     return Route(Intent.WEB_SEARCH, {"query": m.group("q")}) if m else None
 
 
@@ -284,3 +297,24 @@ def route(text: str) -> Route | None:
         if (result := r(t)) is not None:
             return result
     return None
+
+
+_AND = re.compile(r",? (?:and then|and also|and|then) ", re.I)
+
+
+def route_all(text: str) -> list[Route] | None:
+    """Like ``route``, but also splits "open chrome and search for cats" into both actions.
+
+    Only when every part is a clear command on its own, so "search for salt and pepper"
+    stays one search. None: hand the whole thing to the LLM.
+    """
+    parts = _AND.split(text.strip())
+    if len(parts) > 1:
+        routes = [route(p) for p in parts]
+        if all(r is not None and r.intent not in _NOT_STEPS for r in routes):
+            return [r for r in routes if r is not None]
+    single = route(text)
+    return [single] if single else None
+
+
+_NOT_STEPS = {Intent.CONFIRM, Intent.CANCEL, Intent.HELP, Intent.SMALLTALK}

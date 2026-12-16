@@ -155,7 +155,7 @@ async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--no-llm", action="store_true", help="router only (free)")
     p.add_argument("--only", help="comma-separated case ids")
-    p.add_argument("--llm", choices=["local", "claude"], help="local model (default) or Claude")
+    p.add_argument("--llm", choices=["local", "tuned", "claude"], help="default: local")
     p.add_argument("--local-model", help="Ollama model, e.g. qwen3.5:4b")
     p.add_argument("--model", help="override the Claude model")
     p.add_argument("--effort", choices=["low", "medium", "high"])
@@ -202,7 +202,9 @@ async def main() -> None:
     summary = report(results, llm=not a.no_llm)
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     out = RESULTS_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}{'-router' if a.no_llm else ''}.json"
-    model = settings.local_model if settings.llm_backend == "local" else settings.llm_model
+    model = {"local": settings.local_model, "tuned": settings.tuned_model}.get(
+        settings.llm_backend, settings.llm_model
+    )
     meta = {"backend": settings.llm_backend, "model": model, "llm": not a.no_llm}
     out.write_text(
         json.dumps(

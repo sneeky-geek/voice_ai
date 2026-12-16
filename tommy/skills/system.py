@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import time
 from typing import Literal
 
 from pydantic import Field
@@ -11,6 +13,7 @@ from pydantic import Field
 from tommy.intents import Intent
 from tommy.skills import macos
 from tommy.skills.base import Skill, SkillArgs, SkillContext, SkillResult
+from tommy.skills.sites import resolve_site
 
 log = logging.getLogger(__name__)
 
@@ -21,6 +24,10 @@ class AppArgs(SkillArgs):
 
 async def open_app(args: AppArgs, ctx: SkillContext) -> SkillResult:
     name = macos.resolve_app(args.app)
+    if name is None and (site := resolve_site(args.app)):
+        # "Open the YouTube app": there isn't one on this Mac, but the website will do.
+        await macos.open_url(site)
+        return SkillResult(f"Opening {args.app.removesuffix(' app')} in Chrome.")
     if name is None and _looks_like_website(args.app):
         # Models sometimes send "linkedin.com" here; open the site instead of failing.
         await macos.open_url(args.app)
@@ -89,6 +96,7 @@ class TimerArgs(SkillArgs):
     label: str | None = Field(default=None, description="Optional name, e.g. 'pasta'")
 
 
+_DURATION_WORDS = re.compile(r"\b(?:seconds?|minutes?|mins?|hours?)\b", re.I)
 _timers: set[asyncio.Task[None]] = set()
 
 
@@ -103,7 +111,9 @@ def describe_duration(seconds: int) -> str:
 
 
 async def timer_set(args: TimerArgs, ctx: SkillContext) -> SkillResult:
-    name = f"{args.label} timer" if args.label else "timer"
+    # Models sometimes repeat the length as the name ("10 minutes ten minutes timer").
+    label = None if args.label and _DURATION_WORDS.search(args.label) else args.label
+    name = f"{label} timer" if label else "timer"
     duration = describe_duration(args.seconds)
 
     async def ring() -> None:
@@ -119,9 +129,21 @@ async def timer_set(args: TimerArgs, ctx: SkillContext) -> SkillResult:
     return SkillResult(f"{duration.capitalize()} {name}, starting now.")
 
 
+class ClockArgs(SkillArgs):
+    show: Literal["time", "date"] = "time"
+
+
+async def clock(args: ClockArgs, ctx: SkillContext) -> SkillResult:
+    now = time.localtime()
+    if args.show == "date":
+        return SkillResult(f"It's {time.strftime('%A, %B', now)} {now.tm_mday}.")
+    return SkillResult(f"It's {now.tm_hour % 12 or 12}:{time.strftime('%M %p', now)}.")
+
+
 SKILLS = [
-    Skill(Intent.OPEN_APP, "Open (launch) a Mac application. Call when the user asks to open, "
-          "launch or start an app. Not for websites: use web_open_url.", AppArgs, open_app),
+    Skill(Intent.OPEN_APP, "Open (launch) a Mac application. Call only when the user says to open, "
+          "launch or start an app by name, never as a stand-in for something else they asked "
+          "(such as sending a message). Not for websites: use web_open_url.", AppArgs, open_app),
     Skill(Intent.QUIT_APP, "Quit a running Mac application.", AppArgs, quit_app),
     Skill(Intent.VOLUME_SET, "Set the Mac's output volume to an exact percent.",
           VolumeSetArgs, volume_set),
@@ -130,4 +152,5 @@ SKILLS = [
     Skill(Intent.MUTE, "Mute or unmute the Mac's sound output.", MuteArgs, mute),
     Skill(Intent.TIMER_SET, "Start a countdown timer. Convert the spoken duration to seconds.",
           TimerArgs, timer_set),
+    Skill(Intent.CLOCK, "", ClockArgs, clock, expose_to_llm=False),
 ]  # fmt: skip

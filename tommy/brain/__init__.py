@@ -10,11 +10,13 @@ transcript ─► fast-path rules ─match─► run skill ─► short spoken c
 from __future__ import annotations
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Protocol
 
-from tommy.router import route
-from tommy.skills.base import SkillContext, SkillRegistry
+from tommy.conversation import is_acknowledgement
+from tommy.intents import Intent
+from tommy.router import route_all
+from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
 from tommy.telemetry.trace import Stage, TurnPath, TurnTrace
 
 log = logging.getLogger(__name__)
@@ -25,7 +27,9 @@ class LanguageModel(Protocol):
 
     def respond(self, text: str, trace: TurnTrace) -> AsyncIterator[str]: ...
 
-    def remember_fast_path(self, user_text: str, reply: str) -> None: ...
+    def remember_fast_path(
+        self, user_text: str, reply: str, calls: Sequence[SkillCall] = ()
+    ) -> None: ...
 
 
 class Brain:
@@ -35,6 +39,7 @@ class Brain:
         self._registry = registry
         self._ctx = ctx
         self._llm = llm
+        self._asked = False  # Tommy's last reply was a question
 
     async def warm_up(self) -> None:
         warm = getattr(self._llm, "warm_up", None)
@@ -42,16 +47,38 @@ class Brain:
             await warm()
 
     async def respond(self, text: str, trace: TurnTrace) -> AsyncIterator[str]:
-        match = route(text)
-        if match is not None and match.intent in self._registry:
+        asked, self._asked = self._asked, False
+        reply = ""
+        async for chunk in self._respond(text, trace, asked):
+            reply += chunk
+            yield chunk
+        self._asked = reply.rstrip().endswith("?")
+
+    async def _respond(self, text: str, trace: TurnTrace, asked: bool) -> AsyncIterator[str]:
+        """``asked``: the user may be answering Tommy's question, so "yes" means something."""
+        if not asked and is_acknowledgement(text):
+            # "Okay", "cool": nothing to do. A small model would redo its last action.
             trace.path = TurnPath.FAST
             trace.mark(Stage.ROUTED)
-            log.info("fast path: %s %s", match.intent.value, match.args)
+            return
+
+        routes = route_all(text)
+        if asked and routes and routes[0].intent is Intent.CONFIRM:
+            routes = None  # "yes please": only the LLM knows what to
+        if routes and all(r.intent in self._registry for r in routes):
+            trace.path = TurnPath.FAST
+            trace.mark(Stage.ROUTED)
             trace.mark(Stage.ACTION_STARTED)
-            result = await self._registry.get(match.intent).run(match.args, self._ctx)
+            spoken = []
+            before = len(self._ctx.calls)
+            for r in routes:
+                log.info("fast path: %s %s", r.intent.value, r.args)
+                result = await self._registry.get(r.intent).run(r.args, self._ctx)
+                spoken.append(result.speech)
+            speech = " ".join(spoken)
             if self._llm is not None:
-                self._llm.remember_fast_path(text, result.speech)
-            yield result.speech
+                self._llm.remember_fast_path(text, speech, self._ctx.calls[before:])
+            yield speech
             return
 
         trace.path = TurnPath.LLM

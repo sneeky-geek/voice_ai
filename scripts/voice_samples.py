@@ -21,8 +21,8 @@ from tommy.app import make_tts
 from tommy.config import Settings
 
 CANDIDATES = [
-    ("am_michael", "current default (male, American)"),
-    ("af_heart", "Kokoro's best-rated voice (female, American)"),
+    ("am_michael", "male, American (the old default)"),
+    ("af_heart", "current default: Kokoro's best-rated voice (female, American)"),
     ("af_bella", "second best-rated (female, American)"),
     ("am_fenrir", "male, American, deeper"),
     ("am_puck", "male, American, brighter"),

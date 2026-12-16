@@ -7,6 +7,7 @@ uv run tommy --echo                # Phase 1 mode: repeat what was heard
 uv run tommy --stt whisper         # use Whisper instead of Parakeet
 uv run tommy --barge-in speech     # interrupt by just talking (use headphones)
 uv run tommy --say "Hello there"   # speak a sentence and exit
+uv run tommy --orb-demo            # preview the on-screen orb (no microphone)
 uv run tommy --list-devices        # show microphones and speakers
 """
 
@@ -43,6 +44,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--turn", choices=["smart", "silence"], help="how Tommy detects you're done")
     p.add_argument("--silence-ms", type=int, help="silence that ends your turn (--turn silence)")
     p.add_argument("--no-earcon", action="store_true", help="no beep on wake word")
+    p.add_argument("--no-orb", action="store_true", help="don't show the on-screen orb")
+    p.add_argument("--orb-demo", action="store_true", help="preview the on-screen orb and exit")
     p.add_argument("--no-conversation", action="store_true",
                    help="wake word before every command (no follow-ups)")  # fmt: skip
     p.add_argument("--followup-s", type=float, help="seconds to wait for a follow-up (default 8)")
@@ -55,7 +58,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--spotify-login", action="store_true", help="connect Tommy to your Spotify")
     p.add_argument("--dry-run", action="store_true", help="decide actions but don't run them")
     p.add_argument("--echo", action="store_true", help="repeat what was heard (no brain)")
-    p.add_argument("--llm", choices=["local", "claude"], help="local model (free) or Claude")
+    p.add_argument("--llm", choices=["local", "tuned", "claude"],
+                   help="local model (free), our fine-tuned one (free), or Claude")  # fmt: skip
     p.add_argument("--local-model", help="Ollama model for --llm local, e.g. qwen3.5:4b")
     p.add_argument("--model", help="Claude model, e.g. claude-opus-5-5, claude-haiku-5-5")
     p.add_argument("--effort", choices=["low", "medium", "high"], help="Claude effort level")
@@ -74,6 +78,7 @@ def build_settings(args: argparse.Namespace) -> Settings:
         "end_of_turn_silence_ms": args.silence_ms,
         "turn_detection": args.turn or ("silence" if args.silence_ms else None),
         "earcon": False if args.no_earcon else None,
+        "orb": False if args.no_orb else None,
         "save_turn_audio": True if args.save_audio else None,
         "followup_window_ms": 0
         if args.no_conversation
@@ -123,6 +128,15 @@ def make_brain(settings: Settings, ctx: SkillContext) -> Brain:
             host=settings.ollama_host,
             conversation_timeout_s=settings.conversation_timeout_s,
         )
+    elif settings.llm_backend == "tuned":
+        from tommy.brain.tuned import TunedBrain, ollama_generate
+
+        llm = TunedBrain(
+            registry,
+            ctx,
+            ollama_generate(settings.tuned_model, settings.ollama_host),
+            conversation_timeout_s=settings.conversation_timeout_s,
+        )
     else:
         from tommy.brain.llm import ClaudeBrain
 
@@ -140,6 +154,8 @@ def make_brain(settings: Settings, ctx: SkillContext) -> Brain:
 def brain_label(settings: Settings) -> str:
     if settings.llm_backend == "local":
         return f"{settings.local_model} via Ollama"
+    if settings.llm_backend == "tuned":
+        return f"{settings.tuned_model} via Ollama"
     return f"{settings.llm_model}, effort {settings.llm_effort}"
 
 
@@ -271,9 +287,22 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
     ctx.announce = loop.announce
     phrase = settings.wake_model.split("_v")[0].replace("_", " ").title()
     log.info('Ready. Say "%s" (barge-in: %s). Ctrl+C to quit.', phrase, settings.barge_in)
+    overlay = None
+    if settings.orb:
+        from tommy.ui.overlay import Overlay, voice_loop_sampler
+
+        events = asyncio.get_running_loop()
+
+        def clicked() -> None:  # runs on the orb's thread
+            events.call_soon_threadsafe(loop.tap)
+
+        overlay = Overlay(voice_loop_sampler(loop, speaker), on_click=clicked)
+        overlay.start()
     try:
         await loop.run(mic.frames())
     finally:
+        if overlay:
+            overlay.close()
         speaker.close()
 
 
@@ -325,7 +354,11 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        if args.say:
+        if args.orb_demo:
+            from tommy.ui.demo import run_demo
+
+            asyncio.run(run_demo(make_tts(settings), device(args.output_device)))
+        elif args.say:
             asyncio.run(say(settings, args.say, device(args.output_device)))
         else:
             asyncio.run(run_voice_loop(settings, args))

@@ -96,3 +96,40 @@ async def test_ollama_not_running() -> None:
 async def test_model_not_downloaded() -> None:
     brain, _, _ = make(ollama.ResponseError("model not found", 404))
     assert "ollama pull qwen3.5:4b" in await collect(brain, "what's the weather")
+
+
+async def test_okay_does_not_reach_the_model_but_answers_to_questions_do() -> None:
+    brain, client, ctx = make([chunk("Which app should I open?")], [chunk("Sure.")])
+    assert await collect(brain, "okay") == ""
+    assert client.requests == []
+    await collect(brain, "can you open an app for me somehow")
+    assert await collect(brain, "yes please") == "Sure."  # it was asked, so "yes" matters
+    assert len(client.requests) == 2 and ctx.calls == []
+
+
+async def test_two_fast_commands_both_run() -> None:
+    brain, client, ctx = make()
+    await collect(brain, "open spotify and set the volume to 40")
+    assert [c.intent.value for c in ctx.calls] == ["system.open_app", "system.volume_set"]
+    assert client.requests == []
+
+
+async def test_interrupting_keeps_the_conversation() -> None:
+    brain, client, _ = make([chunk("First answer.")], [chunk("A long"), chunk(" story")],
+                            [chunk("Third.")])  # fmt: skip
+    await collect(brain, "tell me about the ocean")
+    talking = brain.respond("tell me about the stars", TurnTrace())
+    await anext(talking)
+    await talking.aclose()  # type: ignore[attr-defined]
+    await collect(brain, "tell me about the first topic")
+    seen = [m["content"] for m in client.requests[-1]["messages"]]
+    assert "First answer." in seen
+    assert any("interrupted" in c for c in seen)
+
+
+async def test_old_turns_are_forgotten() -> None:
+    brain, client, _ = make(*[[chunk("ok then")] for _ in range(20)])
+    for i in range(20):
+        await collect(brain, f"tell me fact number {i}")
+    users = [m for m in client.requests[-1]["messages"] if m["role"] == "user"]
+    assert len(users) == 12 and "number 8" in users[0]["content"]

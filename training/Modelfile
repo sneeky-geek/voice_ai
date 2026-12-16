@@ -1,0 +1,5 @@
+# ollama create tommy-1.7b -f training/Modelfile --quantize int4
+# Tommy sends finished prompts (raw mode), so no template is needed.
+FROM ./runs/tommy-1.7b-full
+PARAMETER temperature 0
+PARAMETER stop "<|im_end|>"

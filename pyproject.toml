@@ -17,6 +17,8 @@ dependencies = [
     "openwakeword>=0.6",
     "parakeet-mlx>=0.8.1",
     "pydantic>=2.9",
+    "pyobjc-framework-cocoa>=13.1",
+    "pyobjc-framework-webkit>=13.1",
     "pyyaml>=6.0",
     "scipy>=1.18.1",
     "sounddevice>=0.5",
@@ -35,6 +37,9 @@ dev = [
     "pytest-asyncio>=1.5.0",
     "ruff>=0.8",
     "types-PyYAML>=6.0",
+]
+train = [
+    "mlx-lm>=0.32.2",
 ]
 
 [tool.uv]
@@ -67,12 +72,15 @@ select = [
     "RUF",     # ruff-specific
 ]
 
+[tool.ruff.lint.per-file-ignores]
+"training/make_data.py" = ["E501"]
+
 # ---------- Type checking ----------
 [tool.mypy]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
-files = ["tommy", "tests", "evals", "scripts"]
+files = ["tommy", "tests", "evals", "scripts", "training"]
 
 [[tool.mypy.overrides]]
 module = [
@@ -85,7 +93,14 @@ module = [
     "mlx_whisper",
     "parakeet_mlx.*",
     "mlx_audio.*",
+    "mlx_lm.*",
+    "mlx_lm",
     "huggingface_hub",
+    "AppKit",
+    "Foundation",
+    "WebKit",
+    "objc",
+    "PyObjCTools",
 ]
 ignore_missing_imports = true
 

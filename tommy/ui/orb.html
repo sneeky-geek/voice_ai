@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tommy</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
+    user-select: none; -webkit-user-select: none; cursor: default; }
+  #stage { position: absolute; inset: 0; opacity: 0; transition: opacity .35s ease; }
+  #stage.on { opacity: 1; }
+  canvas { position: absolute; left: 50%; bottom: 0; width: 240px; height: 240px;
+    margin-left: -120px; }
+  #caption { position: absolute; left: 50%; bottom: 232px; transform: translate(-50%, 6px);
+    max-width: 400px; box-sizing: border-box; padding: 10px 16px; border-radius: 18px;
+    background: rgba(14, 16, 26, .82); color: #f3f5fb;
+    font: 500 15px/21px system-ui, "Segoe UI", sans-serif; text-align: center;
+    opacity: 0; transition: opacity .25s ease, transform .25s ease; }
+  #caption.on { opacity: 1; transform: translate(-50%, 0); }
+  #caption.you { color: #b9c6e6; }
+  #lines { max-height: 63px; overflow: hidden; display: flex; flex-direction: column;
+    justify-content: flex-end; }
+  #hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center;
+    color: #fff; font: 500 12px/16px system-ui, "Segoe UI", sans-serif; opacity: 0;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, .9); transition: opacity .2s ease; }
+  #hint.on { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c" width="480" height="480"></canvas>
+  <div id="caption"><div id="lines"><span id="text"></span></div></div>
+  <div id="hint"></div>
+</div>
+
+<script id="frag" type="x-shader/x-fragment">
+precision highp float;
+uniform vec2 uRes;
+uniform float uFlow;     // animation clock; runs faster when there's more going on
+uniform float uRadius;
+uniform float uLevel;    // smoothed voice level, 0-1
+uniform vec3 uBands;     // low, middle and high parts of Tommy's voice
+uniform float uSpeak;    // 1 while speaking
+uniform float uThink;    // 1 while thinking
+uniform vec4 uRipples;   // ages (0-1) of four rings travelling outwards
+uniform vec4 uRippleGain;
+uniform vec2 uLean;
+uniform vec3 uA, uB, uC; // palette
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x),
+             mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 3; i++) { v += a * noise(p); p = p * 2.03 + 17.0; a *= 0.36; }
+  return v * 1.28;
+}
+
+void main() {
+  vec2 p = (gl_FragCoord.xy / uRes) * 2.0 - 1.0 - uLean * 0.05;
+  float r = length(p), th = atan(p.y, p.x);
+
+  // Speaking bends the edge: low sounds swell slowly, high ones shimmer.
+  float wobble = uBands.x * 0.055 * sin(2.0 * th + uFlow * 1.3)
+               + uBands.y * 0.045 * sin(5.0 * th - uFlow * 2.1)
+               + uBands.z * 0.028 * sin(11.0 * th + uFlow * 3.7);
+  float edge = uRadius * (1.0 + wobble * uSpeak + 0.010 * sin(3.0 * th + uFlow * 0.7));
+  float d = r / edge;
+  float inside = 1.0 - smoothstep(0.975, 1.015, d);
+
+  // Curved like glass: things bunch up towards the rim.
+  float z = sqrt(max(0.0, 1.0 - d * d));
+  vec2 q = p / edge / (0.65 + z * 0.75) + uLean * 0.25;
+  float spin = uThink * (uFlow * 0.5 + (1.0 - d) * 2.4);
+  q = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * q;
+
+  // Folded light: slow noise bent by noise, then thin bright folds where it creases.
+  vec2 w = vec2(fbm(q * 0.8 + uFlow * 0.16), fbm(q * 0.8 - uFlow * 0.13 + 5.2));
+  float n = fbm(q * 0.7 + w * 1.9 + uFlow * 0.07);
+  float silk = pow(1.0 - abs(2.0 * n - 1.0), 7.0);
+  vec3 col = mix(uA, uB, smoothstep(0.22, 0.70, n));
+  col = mix(col, uC, smoothstep(0.42, 0.80, w.x) * 0.70);
+  col += (uC * 0.6 + 0.4) * silk * (0.22 + 0.40 * uLevel);
+  col *= 0.72 + 0.34 * z + 0.28 * uLevel;
+  col += uB * pow(1.0 - z, 3.0) * 0.55;                                       // rim light
+  col += vec3(1.0) * exp(-14.0 * length(p / edge - vec2(-0.36, 0.44))) * 0.35; // highlight
+
+  // Outside: a soft glow, and rings sent out by the voice.
+  float out_ = max(0.0, r - edge);
+  float fade = smoothstep(1.0, 0.72, r);
+  float glow = exp(-out_ * 9.0) * (0.30 + 0.45 * uLevel) * fade;
+  float rings = 0.0;
+  for (int i = 0; i < 4; i++) {
+    float age = i == 0 ? uRipples.x : i == 1 ? uRipples.y : i == 2 ? uRipples.z : uRipples.w;
+    float gain = i == 0 ? uRippleGain.x : i == 1 ? uRippleGain.y
+               : i == 2 ? uRippleGain.z : uRippleGain.w;
+    float at = edge + age * 0.42;
+    rings += gain * (1.0 - age) * (1.0 - age) * exp(-pow((r - at) * 60.0, 2.0));
+  }
+  rings *= fade;
+
+  float aOut = clamp(glow + rings * 0.8, 0.0, 1.0) * (1.0 - inside);
+  vec3 outCol = mix(uB, uC, clamp(rings, 0.0, 1.0));
+  gl_FragColor = vec4(min(col, 1.0) * inside + outCol * aOut, inside * 0.97 + aOut);
+}
+</script>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+
+// One look per state. rate: how fast the light inside moves.
+const LOOKS = {
+  listening: { a: [.02, .20, .42], b: [.05, .66, .78], c: [.55, .98, .80], radius: .50, rate: .9 },
+  thinking:  { a: [.16, .08, .42], b: [.42, .30, .95], c: [.80, .62, 1.0], radius: .43, rate: 2.2 },
+  speaking:  { a: [.42, .07, .22], b: [.98, .40, .34], c: [1.0, .80, .45], radius: .51, rate: 1.3 },
+};
+const HINTS = { listening: "Click to cancel", thinking: "Click to cancel",
+                speaking: "Click to interrupt" };
+const WORDS_PER_S = 3.1; // Tommy's speaking pace, to keep the caption near the voice
+
+const gl = $("c").getContext("webgl", { alpha: true, premultipliedAlpha: true });
+const program = gl.createProgram();
+for (const [type, source] of [
+  [gl.VERTEX_SHADER, "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }"],
+  [gl.FRAGMENT_SHADER, $("frag").textContent.trim()]]) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+    throw new Error(gl.getShaderInfoLog(shader));
+  gl.attachShader(program, shader);
+}
+gl.linkProgram(program);
+gl.useProgram(program);
+gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const corner = gl.getAttribLocation(program, "p");
+gl.enableVertexAttribArray(corner);
+gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
+const U = {};
+for (const name of ["uRes", "uFlow", "uRadius", "uLevel", "uBands", "uSpeak", "uThink",
+                    "uRipples", "uRippleGain", "uLean", "uA", "uB", "uC"])
+  U[name] = gl.getUniformLocation(program, name);
+
+let target = { state: "idle", level: 0, bands: [0, 0, 0], you: "", tommy: "" };
+let look = "listening";           // last visible state, kept while fading out
+let pointer = { x: 0, y: 0, over: false };
+let running = false, last = 0, hideAt = 0, flow = 0, breath = 0, spoken = 0, nextRipple = 0;
+const now = { ...structuredClone(LOOKS.listening), level: 0, bands: [0, 0, 0],
+              speak: 0, think: 0, lean: [0, 0], hover: 0 };
+const ripples = Array.from({ length: 4 }, () => ({ age: 1, gain: 0 }));
+
+// Move towards a value at a speed that doesn't depend on the frame rate.
+const ease = (from, to, speed, dt) => from + (to - from) * (1 - Math.exp(-speed * dt));
+// Levels jump up quickly and settle slowly, like a voice feels.
+const follow = (from, to, dt) => ease(from, to, to > from ? 24 : 7, dt);
+
+function caption(dt, level) {
+  let text = "", who = "tommy";
+  if (target.state === "thinking") { text = target.you; who = "you"; }
+  if (target.state === "speaking") {
+    const words = target.tommy.split(/\s+/).filter(Boolean);
+    if (level > .05) spoken += WORDS_PER_S * dt;
+    text = words.slice(0, spoken > 0 ? Math.ceil(spoken) + 1 : 0).join(" ");
+    if (!text && target.you) { text = target.you; who = "you"; }
+  } else spoken = 0;
+  $("caption").classList.toggle("on", !!text);
+  if (text && $("text").textContent !== text) {
+    $("text").textContent = text;
+    $("caption").classList.toggle("you", who === "you");
+  }
+}
+
+function draw(ms) {
+  const dt = Math.min(.05, (ms - last) / 1000 || .016);
+  last = ms;
+  const calm = still.matches, L = LOOKS[look], speaking = look === "speaking";
+  const raw = speaking ? target.bands[0] * .4 + target.bands[1] * .4 + target.bands[2] * .2
+                       : look === "listening" ? target.level : 0;
+  now.level = follow(now.level, raw, dt);
+  for (let i = 0; i < 3; i++) {
+    now.bands[i] = follow(now.bands[i], speaking ? target.bands[i] : 0, dt);
+    for (const k of ["a", "b", "c"]) now[k][i] = ease(now[k][i], L[k][i], 5, dt);
+  }
+  now.radius = ease(now.radius, L.radius, 6, dt);
+  now.speak = ease(now.speak, speaking ? 1 : 0, 6, dt);
+  now.think = ease(now.think, look === "thinking" ? 1 : 0, 4, dt);
+  now.hover = ease(now.hover, pointer.over ? 1 : 0, 10, dt);
+  const far = Math.hypot(pointer.x, pointer.y) || 1, pull = Math.min(1, 160 / far);
+  now.lean[0] = ease(now.lean[0], pointer.x / far * pull, 4, dt);
+  now.lean[1] = ease(now.lean[1], pointer.y / far * pull, 4, dt);
+
+  // Breathing: in for about 2 s, out for about 2.5 s, easing at both ends.
+  // It quietens while you talk, so the orb follows your voice instead.
+  breath = (breath + dt / 4.5) % 1;
+  const inhale = breath < .44 ? breath / .44 : 1 - (breath - .44) / .56;
+  const lung = (.5 - .5 * Math.cos(Math.PI * inhale)) * 2 - 1;
+  const breathing = look === "listening" ? .075 * (1 - .7 * now.level) : .018;
+  const radius = now.radius * (1 + (calm ? 0 : breathing * lung))
+               + now.level * (calm ? .02 : .075) + now.hover * .02;
+  flow += dt * (calm ? .25 : L.rate + now.level * 2.6);
+
+  // Rings leave the orb on louder syllables.
+  if (!calm && now.level > .42 && ms > nextRipple) {
+    const ring = ripples.reduce((x, y) => (y.age > x.age ? y : x));
+    ring.age = 0; ring.gain = .25 + .55 * now.level;
+    nextRipple = ms + 330;
+  }
+  for (const ring of ripples) ring.age = Math.min(1, ring.age + dt / 1.1);
+
+  gl.viewport(0, 0, 480, 480);
+  gl.uniform2f(U.uRes, 480, 480);
+  gl.uniform1f(U.uFlow, flow);
+  gl.uniform1f(U.uRadius, radius);
+  gl.uniform1f(U.uLevel, now.level);
+  gl.uniform3fv(U.uBands, calm ? [0, 0, 0] : now.bands);
+  gl.uniform1f(U.uSpeak, now.speak);
+  gl.uniform1f(U.uThink, calm ? 0 : now.think);
+  gl.uniform4fv(U.uRipples, ripples.map((x) => x.age));
+  gl.uniform4fv(U.uRippleGain, ripples.map((x) => x.gain));
+  gl.uniform2fv(U.uLean, calm ? [0, 0] : now.lean);
+  gl.uniform3fv(U.uA, now.a); gl.uniform3fv(U.uB, now.b); gl.uniform3fv(U.uC, now.c);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  caption(dt, raw);
+  $("hint").textContent = HINTS[look];
+  $("hint").classList.toggle("on", pointer.over && target.state !== "idle");
+
+  // Once faded out, stop drawing completely until the next turn.
+  if (target.state === "idle" && ms > hideAt) { running = false; return; }
+  requestAnimationFrame(draw);
+}
+
+window.orb = {
+  update(frame) {
+    const was = target.state;
+    target = frame;
+    if (frame.state !== "idle") look = frame.state;
+    else if (was !== "idle") { hideAt = performance.now() + 450; pointer.over = false; }
+    $("stage").classList.toggle("on", frame.state !== "idle");
+    if (!running && frame.state !== "idle") {
+      running = true; last = 0; breath = 0; now.level = 0;
+      now.radius = LOOKS[look].radius * .6; // grows in
+      requestAnimationFrame(draw);
+    }
+  },
+  pointer(x, y, over) { pointer = { x, y, over }; },
+};
+</script>
+</body>
+</html>

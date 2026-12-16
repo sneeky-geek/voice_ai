@@ -173,3 +173,16 @@ async def test_missing_credentials_are_spoken() -> None:
     err = TypeError('"Could not resolve authentication method. Expected one of api_key"')
     brain, _, _ = make(err)
     assert "ant auth login" in await collect(brain, "what's the weather")
+
+
+def test_tool_names_are_unique_and_haiku_sends_no_fallback() -> None:
+    from tommy.brain.llm import ClaudeBrain
+
+    ctx = SkillContext(dry_run=True)
+    client: Any = FakeClient()
+    haiku = ClaudeBrain(default_registry(), ctx, model="claude-haiku-5-5", client=client)
+    names = [t["name"] for t in haiku._tools]
+    assert len(names) == len(set(names))
+    assert "fallbacks" not in haiku._request()
+    opus = ClaudeBrain(default_registry(), ctx, model="claude-opus-5-5", client=client)
+    assert opus._request()["fallbacks"] == "default"

@@ -70,6 +70,7 @@ class Speaker:
         self._chunks: deque[AudioFrame] = deque()
         self._pos = 0  # read position in the first chunk
         self._first_played_ns: int | None = None
+        self._now_playing: AudioFrame = np.zeros(0, dtype=np.int16)  # last block sent out
         self._idle = threading.Event()
         self._idle.set()
         self._stream = sd.OutputStream(
@@ -102,6 +103,7 @@ class Speaker:
             if not self._chunks:
                 self._idle.set()
         out[written:] = 0
+        self._now_playing = out.copy()
 
     def play(self, audio: AudioFrame) -> None:
         if len(audio) == 0:
@@ -115,6 +117,10 @@ class Speaker:
             self._chunks.clear()
             self._pos = 0
             self._idle.set()
+
+    def now_playing(self) -> AudioFrame:
+        """The block of samples playing right now (for the on-screen orb)."""
+        return self._now_playing
 
     def take_first_played_ns(self) -> int | None:
         """When audio first reached the device since the last call (then resets)."""

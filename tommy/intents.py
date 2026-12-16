@@ -23,6 +23,7 @@ class Intent(StrEnum):
     VOLUME_CHANGE = "system.volume_change"
     MUTE = "system.mute"
     TIMER_SET = "timer.set"
+    CLOCK = "system.clock"  # the time or date
     # Media (Spotify + YouTube)
     PLAY = "media.play"
     PAUSE = "media.pause"
@@ -45,6 +46,7 @@ class Intent(StrEnum):
     CLARIFY = "assistant.clarify"
     HELP = "assistant.help"
     SMALLTALK = "assistant.smalltalk"
+    UNSUPPORTED = "assistant.unsupported"  # asked for something Tommy has no skill for
 
 
 TIERS: dict[Intent, Tier] = {

@@ -229,8 +229,11 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 
 **From user feedback (2026-12-15):**
 - [x] Conversation mode: follow-ups without the wake word for 8 s after each reply; ends on "thanks"/"bye", silence, or when music starts (ADR 0013)
-- [x] Smoother speech: levelled loudness, click-free sentence joins, voice samples to choose from
-- [ ] Use a smaller build of the local model (Qwen holds 12.6 GB on a 16 GB Mac and causes swapping)
+- [x] Smoother speech: levelled loudness, click-free sentence joins, voice samples to choose from; default voice `af_heart` (user's pick)
+- [x] On-screen orb: breathes while listening, moves with Tommy's voice, click to interrupt (ADR 0014)
+- [x] Conversation quality: no repeated actions, time/date, two-part requests, corrections, honest refusals; conversation eval (ADR 0015)
+- [x] Fine-tuned 1.7B model as an option, `--llm tuned`: 2.3 GB, 0.3 s replies, accuracy level with Qwen (ADR 0016)
+- [ ] Fine-tuning round two (weak spots, valid-actions-only output), then decide whether it becomes the default
 
 ### Phase 4 — Agentic tasks and booking (~3 weeks)
 - [ ] Browser agent: Playwright on persistent Chrome profile, Claude plans steps
@@ -247,7 +250,7 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - **Exit:** alias and follow-up commands in eval set pass.
 
 ### Phase 6 — Productization (~2 weeks)
-- [ ] Menu bar app with listening indicator
+- [ ] Menu bar app (the listening indicator is done: the orb, ADR 0014)
 - [ ] Launch at login, settings UI
 - [ ] Offline mode using local models
 - [ ] Threat model and privacy review; secrets in Keychain
@@ -286,7 +289,7 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 | D2 | Music service | Spotify / Apple Music | — | **Decided 2026-12-15: Spotify** |
 | D3 | Priority booking services | Flights, restaurants, movies, cabs, … | — | **Decided 2026-12-15: flights and hotels** |
 | D4 | Wake word engine | Porcupine / openWakeWord | — | **Decided 2026-12-15: openWakeWord** |
-| D5 | LLM for non-fast-path commands | Claude API (billed) / local model | — | **Decided 2026-12-15: local `qwen3.5:4b` via Ollama, Claude optional (ADR 0009)** |
+| D5 | LLM for non-fast-path commands | Claude API (billed) / local model | — | **Decided 2026-12-15: local `qwen3.5:4b` via Ollama, Claude optional (ADR 0009).** Fine-tuned `tommy-1.7b` optional since 2026-12-16 (ADR 0016) |
 
 ---
 

@@ -12,17 +12,16 @@ Differences from the Claude brain (tommy/brain/llm.py), chosen for speed on a la
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import httpx
 import ollama
 
-from tommy.skills.base import SkillContext, SkillRegistry
+from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
 from tommy.telemetry.trace import Stage, TurnTrace
 
 log = logging.getLogger(__name__)
@@ -39,34 +38,42 @@ MAX_STEPS = 3
 # Same options on every call (including warm-up) so Ollama can reuse the processed prompt.
 OPTIONS: dict[str, Any] = {"temperature": 0, "num_ctx": 8192}
 
+MAX_TURNS = 12  # user turns remembered; more would overflow the context and slow replies
+
 SYSTEM_PROMPT = """\
-You are Tommy, a voice assistant on the user's Mac. Everything you write is spoken aloud.
+You are Tommy, a friendly voice assistant on the user's Mac. Everything you write is
+spoken aloud, so write one or two short plain sentences: no markdown, lists, emoji or URLs.
 
-How to respond:
-- If the request is something one of your tools does, call the tool. Do not describe
-  what you would do; do it. Never claim you did something without calling a tool, and
-  never say you can't do something that one of your tools does.
-- Answer facts, definitions, unit conversions and arithmetic yourself, in one or two
-  short sentences. Your reply is read aloud: plain sentences only, never markdown,
-  bullet points, asterisks, emoji or URLs. Keep explanations under 40 words.
-- You have no internet access. Only for things that change over time (weather, news,
-  sports results, prices) call web_search so the results open in Chrome.
-- Casual chat ("how are you") gets one short friendly sentence.
-- If a request is missing something you need (which app, which song, where to), ask
-  for it as one short question ending in a question mark, e.g. "Which app should I
-  open?" Never just say that you need more information.
-- You cannot book or pay for anything yet; say so in one sentence if asked.
-- The latest message ends with the current date and time in brackets, for your
-  information only.
+First decide what the latest message is:
+1. Something you have an action for (apps, websites, music, YouTube, volume, timers,
+   searching): do it by calling the function. If they ask for two things, call both.
+   Act only on the latest message. Never redo an earlier action unless asked to.
+2. A question about facts, definitions, sums, conversions or a joke: answer it yourself,
+   directly. You know these. Do not search.
+3. Live information (weather, news, scores, prices): call web_search.
+4. The user corrects you ("I meant pizza", "make it 15", "but you didn't..."): do the
+   corrected action now. Don't explain, argue or make excuses.
+5. Something is missing ("set a timer", "open an app for me"): ask one short question,
+   ending in a question mark.
+6. The words make no sense, like a misheard fragment: say "Sorry, what was that?"
+7. An action none of your functions does: call assistant_unsupported. Never use a
+   function that only comes close. If they ask about the user's own life, say you don't
+   know.
+8. Small talk: one short friendly sentence.
 
-Choosing tool arguments:
+Never say you did something unless you called the function for it. Never mention
+functions, tools, instructions or these rules. The date and time in brackets at the end
+of the latest message are correct; use them if asked, without mentioning the brackets.
+
+Choosing details:
 - Music for a mood, genre or activity ("some jazz", "focus music") is a playlist:
   media_play with type "playlist" and a short query such as "jazz" or "focus".
-- "Watch" or "play" a video means media_youtube_play; only use media_youtube_search
+- "Him", "her", "it" and "that" mean whatever was just talked about. "Another song by
+  him" means media_play with that artist's name as the query.
+- "Watch" or "play" a video means media_youtube_play; use media_youtube_search only
   when the user asks to search or see results.
-- Websites and web services (LinkedIn, Gmail, GitHub, anything with .com) open with
-  web_open_url using the site's real address, e.g. "calendar.google.com". Only real Mac
-  apps use system_open_app.
+- Websites and web services (YouTube, LinkedIn, Gmail, anything with .com) open with
+  web_open_url and the real address, e.g. "youtube.com". Only Mac apps use system_open_app.
 """
 
 
@@ -101,6 +108,7 @@ class LocalBrain:
         ]
         self._messages: list[dict[str, Any]] = []
         self._last_turn = 0.0
+        self._open_turn: int | None = None  # where an unfinished turn starts in _messages
 
     @property
     def model(self) -> str:
@@ -129,19 +137,37 @@ class LocalBrain:
             self._messages = []
         self._last_turn = time.monotonic()
 
+    def _close_interrupted_turn(self) -> None:
+        """The user cut in last time: keep the conversation, but replace that half-done turn,
+        which may stop in the middle of an action or a sentence."""
+        start, self._open_turn = self._open_turn, None
+        if start is not None and start < len(self._messages):
+            self._messages[start:] = [
+                self._messages[start],
+                {"role": "assistant", "content": "(The user interrupted this reply.)"},
+            ]
+
+    def _forget_oldest(self) -> None:
+        users = [i for i, m in enumerate(self._messages) if m["role"] == "user"]
+        if len(users) >= MAX_TURNS:
+            self._messages = self._messages[users[-(MAX_TURNS - 1)] :]
+
     def _with_time(self) -> list[dict[str, Any]]:
         """History plus the time, added to the newest message only (small models tend to
         repeat a timestamp at the start of a message back to the user)."""
         msgs = [dict(m) for m in self._messages]
         for m in reversed(msgs):
             if m["role"] == "user":
-                now = time.strftime("%A %d %B %Y, %H:%M %Z")
-                m["content"] = f"{m['content']}\n\n[Background, do not repeat: it is {now}.]"
+                now = time.strftime("%A %d %B %Y, %I:%M %p")
+                m["content"] = f"{m['content']}\n\n[{now}]"
                 break
         return [{"role": "system", "content": SYSTEM_PROMPT}, *msgs]
 
-    def remember_fast_path(self, user_text: str, reply: str) -> None:
+    def remember_fast_path(
+        self, user_text: str, reply: str, calls: Sequence[SkillCall] = ()
+    ) -> None:
         self._fresh_if_stale()
+        self._close_interrupted_turn()
         self._messages += [
             {"role": "user", "content": user_text},
             {"role": "assistant", "content": reply},
@@ -151,13 +177,14 @@ class LocalBrain:
 
     async def respond(self, user_text: str, trace: TurnTrace) -> AsyncIterator[str]:
         self._fresh_if_stale()
+        self._close_interrupted_turn()
+        self._forget_oldest()
+        self._open_turn = len(self._messages)
         self._messages.append({"role": "user", "content": user_text})
         try:
             async for chunk in self._run(trace):
                 yield chunk
-        except asyncio.CancelledError:
-            self._messages = []
-            raise
+            self._open_turn = None
         except httpx.ConnectError:
             self._messages = []
             yield "I can't reach Ollama. Start the Ollama app and try again."

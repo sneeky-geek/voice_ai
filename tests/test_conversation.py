@@ -2,7 +2,13 @@
 
 import pytest
 
-from tommy.conversation import PlaybackWatch, is_filler, says_goodbye, strip_wake_phrase
+from tommy.conversation import (
+    PlaybackWatch,
+    is_acknowledgement,
+    is_filler,
+    says_goodbye,
+    strip_wake_phrase,
+)
 from tommy.intents import Intent
 from tommy.skills.base import SkillCall, SkillContext
 
@@ -42,3 +48,13 @@ def test_playback_watch_sees_the_latest_turn_only() -> None:
     assert watch() is False  # cleared
     ctx.calls.append(SkillCall(Intent.OPEN_APP, {"app": "Notes"}))
     assert watch() is False
+
+
+@pytest.mark.parametrize("text", ["Okay.", "Cool.", "Great, got it.", "Mm, okay, perfect."])
+def test_acknowledgements(text: str) -> None:
+    assert is_acknowledgement(text)
+
+
+@pytest.mark.parametrize("text", ["Okay, open Gmail", "right click", "good morning", "no"])
+def test_requests_are_not_acknowledgements(text: str) -> None:
+    assert not is_acknowledgement(text)

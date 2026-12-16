@@ -85,6 +85,8 @@ cases:
   - {id: ans-006, text: "what's fifteen percent of twenty four hundred", intent: assistant.answer, args: {topic: math}, tags: [llm]}
   - {id: ans-007, text: "explain what an api is in simple words", intent: assistant.answer, args: {topic: general}, tags: [llm]}
   - {id: ans-008, text: "who won the match yesterday", intent: assistant.answer, args: {topic: sports}, tags: [llm]}
+  - {id: clk-001, text: "what's the time", intent: system.clock, args: {show: time}, tags: [fast-path]}
+  - {id: clk-002, text: "what day is it today", intent: system.clock, args: {show: date}, tags: [fast-path]}
   - {id: ans-009, text: "tell me a joke", intent: assistant.answer, args: {topic: fun}, tags: [llm]}
 
   # ---------- Travel: flights ----------
@@ -115,6 +117,7 @@ cases:
   - {id: ast-006, text: "no don't book it", intent: assistant.cancel, tags: [fast-path]}
   - {id: ast-007, text: "what can you do", intent: assistant.help, tags: [fast-path]}
   - {id: ast-008, text: "thanks tommy", intent: assistant.smalltalk, tags: [fast-path]}
+  - {id: ast-010, text: "send an email to my manager", intent: assistant.unsupported, tags: [llm]}
   - {id: ast-009, text: "how's it going", intent: assistant.smalltalk, tags: [llm]}
 
   # ---------- Ambiguous (Tommy should ask, not guess) ----------

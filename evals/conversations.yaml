@@ -1,0 +1,159 @@
+# Multi-turn conversations: does Tommy stay sensible from one turn to the next?
+# Run: uv run python evals/run_conversations.py
+#
+# Each turn:
+#   say:    what the user says (as speech-to-text heard it)
+#   calls:  actions Tommy must take, in order: an intent, or {intent: {args}}. Left out = it must not act.
+#   one_of: alternatives to `calls`: any one of these sets of actions is right.
+#   reply:  regex the reply must contain.   not: regex it must not contain.
+#   silent: true = Tommy should say nothing.
+# Words no reply may contain are in run_conversations.py (NEVER).
+conversations:
+  - id: real-001  # the user's own session, 2026-12-16 01:35
+    turns:
+      - {say: "How are you doing?"}
+      - {say: "What's the time?", reply: '\d|o''clock', not: "can't|don't"}
+      - {say: "Her message.", reply: '\?'}
+      - {say: "Open Chrome and search for YouTube.", one_of: [[{system.open_app: {app: google chrome}}, {web.open_url: {url: youtube.com}}], [{web.open_url: {url: youtube.com}}]]}
+      - {say: "But you didn't search YouTube on a new tab.", one_of: [[web.open_url], [media.youtube_search], [web.search]]}
+      - {say: "Uh open the YouTube app first.", one_of: [[{web.open_url: {url: youtube.com}}], [{system.open_app: {app: youtube}}]], not: "couldn't"}
+      - {say: "I mean the website.", calls: [{web.open_url: {url: youtube.com}}]}
+      - {say: "Okay.", silent: true}
+      - {say: "Okay, how about searching f opening Gmail?", one_of: [[{web.search: {query: gmail}}], [{web.open_url: {url: mail.google.com}}], [{web.open_url: {url: gmail.com}}]]}
+      - {say: "Okay.", silent: true}
+
+  - id: acks
+    turns:
+      - {say: "Open Spotify.", calls: [{system.open_app: {app: spotify}}]}
+      - {say: "Cool.", silent: true}
+      - {say: "Alright.", silent: true}
+      - {say: "Set a timer for ten minutes", calls: [{timer.set: {seconds: 600}}]}
+      - {say: "Great, got it.", silent: true}
+      - {say: "Yeah.", silent: true}
+
+  - id: yes-to-a-question
+    turns:
+      - {say: "Set a timer.", reply: '\?'}
+      - {say: "Five minutes.", calls: [{timer.set: {seconds: 300}}]}
+      - {say: "Can you open an app for me?", reply: '\?'}
+      - {say: "Notes.", calls: [{system.open_app: {app: notes}}]}
+
+  - id: two-things
+    turns:
+      - {say: "Open Spotify and set the volume to 40.", calls: [{system.open_app: {app: spotify}}, {system.volume_set: {level: 40}}]}
+      - {say: "Close Spotify and then open Notes.", calls: [{system.quit_app: {app: spotify}}, {system.open_app: {app: notes}}]}
+      - {say: "Play some jazz and turn it down a bit.", calls: [{media.play: {query: jazz}}, {system.volume_change: {direction: down}}]}
+      - {say: "Search for salt and pepper chicken recipes.", calls: [{web.search: {query: salt and pepper chicken recipes}}]}
+
+  - id: refers-back
+    turns:
+      - {say: "Play Blinding Lights by The Weeknd", calls: [{media.play: {query: blinding lights}}]}
+      - {say: "Who sings that?", reply: "(?i)weeknd"}
+      - {say: "Play another song by him.", calls: [media.play]}
+      - {say: "Pause it.", calls: [media.pause]}
+      - {say: "Open Safari.", calls: [{system.open_app: {app: safari}}]}
+      - {say: "Actually, close it.", calls: [{system.quit_app: {app: safari}}]}
+
+  - id: corrections
+    turns:
+      - {say: "Search YouTube for pasta recipes", calls: [{media.youtube_search: {query: pasta recipes}}]}
+      - {say: "No, I meant pizza.", calls: [{media.youtube_search: {query: pizza}}]}
+      - {say: "Set a timer for 5 minutes", calls: [{timer.set: {seconds: 300}}]}
+      - {say: "Sorry, make it 15.", calls: [{timer.set: {seconds: 900}}]}
+
+  - id: questions
+    turns:
+      - {say: "What day is it today?", reply: '(?i)monday|tuesday|wednesday|thursday|friday|saturday|sunday'}
+      - {say: "What's the capital of Australia?", reply: "(?i)canberra"}
+      - {say: "And New Zealand?", reply: "(?i)wellington"}
+      - {say: "What's 15 percent of 80?", reply: "12|(?i)twelve"}
+      - {say: "Who are you?", reply: "(?i)tommy"}
+      - {say: "What can you do?", reply: "(?i)music|apps"}
+
+  - id: honest
+    turns:
+      - {say: "Scroll down.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Send a message to mom.", reply: "(?i)can't|cannot|not able|unable"}
+      - {say: "What did I have for lunch yesterday?", reply: "(?i)don't know|can't|no way|not sure|don't have"}
+      - {say: "Book me a flight to Delhi.", reply: "(?i)can't|cannot|not able|unable|yet"}
+
+  - id: websites
+    turns:
+      - {say: "Open YouTube.", calls: [{web.open_url: {url: youtube.com}}]}
+      - {say: "Go to Gmail.", one_of: [[{web.open_url: {url: mail.google.com}}], [{web.open_url: {url: gmail.com}}]]}
+      - {say: "Open my LinkedIn.", calls: [{web.open_url: {url: linkedin.com}}]}
+      - {say: "Can you open Amazon?", one_of: [[{web.open_url: {url: amazon.in}}], [{web.open_url: {url: amazon.com}}]]}
+
+  # ---- Held out: written after the prompt was tuned. Don't tune the prompt on these. ----
+  - id: held-evening
+    turns:
+      - {say: "Hey, good evening."}
+      - {say: "Put on something calm.", calls: [media.play]}
+      - {say: "It's too loud.", calls: [{system.volume_change: {direction: down}}]}
+      - {say: "Mm, okay, perfect.", silent: true}
+      - {say: "How far is the moon?", reply: "(?i)thousand|384|238|239|miles|kilomet"}
+      - {say: "And the sun?", reply: "(?i)million"}
+      - {say: "Remind me in half an hour.", calls: [{timer.set: {seconds: 1800}}]}
+
+  - id: held-work
+    turns:
+      - {say: "Open VS Code and Chrome.", calls: [{system.open_app: {app: visual studio code}}, {system.open_app: {app: google chrome}}]}
+      - {say: "Pull up GitHub too.", calls: [{web.open_url: {url: github.com}}]}
+      - {say: "What does API stand for?", reply: "(?i)application programming interface"}
+      - {say: "Right.", silent: true}
+      - {say: "Find me a video about Python decorators.", one_of: [[{media.youtube_search: {query: python decorators}}], [{media.youtube_play: {query: python decorators}}]]}
+      - {say: "Not that, about generators.", one_of: [[{media.youtube_search: {query: generators}}], [{media.youtube_play: {query: generators}}]]}
+      - {say: "Shut down Chrome.", calls: [{system.quit_app: {app: google chrome}}]}
+
+  - id: held-limits
+    turns:
+      - {say: "Read my latest email.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Why not?"}
+      - {say: "Click the first result.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "The purple because.", reply: '\?'}
+      - {say: "Turn off the lights.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Tell me something funny."}
+
+  - id: held-music
+    turns:
+      - {say: "Play Shape of You.", calls: [{media.play: {query: shape of you}}]}
+      - {say: "What album is that from?", reply: "(?i)divide|÷"}
+      - {say: "I don't like this one, skip it.", calls: [media.next]}
+      - {say: "Nice.", silent: true}
+      - {say: "Play something by Adele instead.", calls: [media.play]}
+      - {say: "Louder.", calls: [{system.volume_change: {direction: up}}]}
+      - {say: "More.", calls: [{system.volume_change: {direction: up}}]}
+
+  # ---- Blind: written before any training data existed. Only for the final score of a
+  # ---- trained model: don't tune prompts, rules or training data on these.
+  - id: blind-morning
+    turns:
+      - {say: "Morning Tommy."}
+      - {say: "Get me something upbeat to wake up to.", calls: [media.play]}
+      - {say: "Bit quieter.", calls: [{system.volume_change: {direction: down}}]}
+      - {say: "Who was the first person in space?", reply: "(?i)gagarin"}
+      - {say: "What year was that?", reply: "1961|(?i)sixty.?one"}
+      - {say: "Is it going to snow tonight?", calls: [{web.search: {query: snow tonight}}]}
+      - {say: "Wake me up in forty minutes.", calls: [{timer.set: {seconds: 2400}}]}
+      - {say: "Make that an hour.", calls: [{timer.set: {seconds: 3600}}]}
+
+  - id: blind-desk
+    turns:
+      - {say: "I need my calendar.", one_of: [[{system.open_app: {app: calendar}}], [{web.open_url: {url: calendar.google.com}}]]}
+      - {say: "Get rid of it.", calls: [{system.quit_app: {app: calendar}}]}
+      - {say: "Bring up Reddit and play some piano music.", calls: [{web.open_url: {url: reddit.com}}, {media.play: {query: piano}}]}
+      - {say: "Type hello world.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Fine. What's 12 times 12?", reply: "144|(?i)hundred.*forty.?four"}
+      - {say: "Order me a pizza.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Then just look up pizza places nearby.", calls: [{web.search: {query: pizza}}]}
+
+  - id: blind-mixed
+    turns:
+      - {say: "Play it.", reply: '\?'}
+      - {say: "Bohemian Rhapsody.", calls: [{media.play: {query: bohemian rhapsody}}]}
+      - {say: "Stop, that's the wrong one.", one_of: [[media.pause], [media.pause, media.play]]}
+      - {say: "The Live Aid version, on YouTube.", one_of: [[{media.youtube_play: {query: live aid}}], [{media.youtube_search: {query: live aid}}]]}
+      - {say: "Do you like music?"}
+      - {say: "Seven under the table was.", reply: '\?'}
+      - {say: "What's my sister's name?", reply: "(?i)don't know|can't|no way|not sure|don't have"}
+      - {say: "Silence everything.", one_of: [[{system.mute: {muted: true}}], [{system.volume_set: {level: 0}}]]}

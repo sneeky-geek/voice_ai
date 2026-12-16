@@ -21,6 +21,10 @@ htmlcov/
 models/
 evals/audio/*.wav
 
+# Fine-tuning: generated data, adapters and trained models
+training/data/
+training/runs/
+
 # Runtime logs (per-turn traces)
 logs/
 
