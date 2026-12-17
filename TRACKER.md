@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** Markdown and Mermaid, which GitHub draws automatically.
 - **Files:** ARCHITECTURE.md, README.md
 - **Metrics:** n/a
-- **Commit / PR:** not committed yet
+- **Commit / PR:** e611aeb
 - **Follow-ups:** update the model results after fine-tuning round two.
 
 ### 2026-12-16 12:25 IST — Notes, lists and reminders by voice
