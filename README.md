@@ -148,6 +148,8 @@ uv run python evals/triage.py list         # turns with audio; `add` makes one a
 
 ## Repository layout
 
+How it all fits together: [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ```
 tommy/            the app
   pipeline.py     the voice loop state machine

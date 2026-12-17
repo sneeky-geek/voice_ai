@@ -42,6 +42,17 @@ Rules:
 
 ## Log
 
+### 2026-12-16 13:05 IST — Detailed design document
+- **Phase:** 3
+- **Type:** docs
+- **Summary:** ARCHITECTURE.md now explains the whole system: a plain-language high-level design, then a low-level design that follows the code, with seven diagrams and a glossary.
+- **How it works:** Written from the code rather than from memory. The diagrams are text (Mermaid), so they are versioned and reviewed like code.
+- **Tech used:** Markdown and Mermaid, which GitHub draws automatically.
+- **Files:** ARCHITECTURE.md, README.md
+- **Metrics:** n/a
+- **Commit / PR:** not committed yet
+- **Follow-ups:** update the model results after fine-tuning round two.
+
 ### 2026-12-16 12:25 IST — Notes, lists and reminders by voice
 - **Phase:** 5 (user request, brought forward; ADR 0017)
 - **Type:** feat
