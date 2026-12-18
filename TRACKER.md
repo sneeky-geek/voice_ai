@@ -50,7 +50,7 @@ Rules:
 - **Tech used:** mlx-whisper (initial prompt), AppleScript (Spotify volume and current track), SQLite, regex rules.
 - **Files:** tommy/ducking.py, tommy/session.py, tommy/skills/history.py, tommy/stt/whisper.py, tommy/notes.py, tommy/pipeline.py, tommy/conversation.py, tommy/brain/{local,llm,tuned,compact}.py, tommy/skills/base.py, tommy/intents.py, tommy/router/rules.py, tommy/config.py, tommy/app.py, training/{make_data,words,train}.py, tests/test_{ducking,session}.py, docs/adr/0019, docs/adr/0020
 - **Metrics:** Speech-to-text, 24 commands in three Indian English macOS voices: Parakeet 3 wrong words at 0.13 s; Whisper 2 at 0.92 s; Whisper with hints 0 at 0.99 s ("The Weeknd" aside). Training data: 7,601 examples, 63% with a "Now:" line, longest 387 tokens. Qwen 3.5 4B conversations: 146/174 turns (84%), the same rate as before (125/148). In 7 replies Qwen copied a "Now:" or "Earlier:" line into its answer; `EchoGuard` now keeps those from being spoken or remembered.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 575e877
 - **Follow-ups:** compare speech-to-text on the user's saved recordings; duck YouTube in Chrome too; train round three.
 
 ### 2026-12-18 02:05 IST — Timers kept by Tommy: change, cancel, time left
@@ -61,7 +61,7 @@ Rules:
 - **Tech used:** asyncio, SQLite, AppleScript `display notification`, regex rules.
 - **Files:** tommy/timers.py, tommy/skills/timers.py, tommy/notes.py, tommy/skills/base.py, tommy/intents.py, tommy/router/rules.py, tommy/app.py, tommy/brain/local.py, training/make_data.py, training/words.py, tests/test_timers.py, evals, README.md, ARCHITECTURE.md, docs/adr/0018
 - **Metrics:** Qwen 3.5 4B: new timer conversation 5/5, corrections 4/4. Router fast path 70/70 correct. Training data: 7,603 examples, including 57 cancel, 38 time-left and 29 change-by-name turns.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 575e877
 - **Follow-ups:** retrain round three so the fine-tuned model knows timer_cancel and timer_show.
 
 ### 2026-12-18 01:41 IST — Fixes from a live session: notes, reminders, music, speed
@@ -72,7 +72,7 @@ Rules:
 - **Tech used:** Python regex (new tommy/fillers.py, shared by the router and the music skill), Ollama prompt reuse, AppleScript (Spotify player state, checked without launching Spotify).
 - **Files:** tommy/brain/local.py, tommy/router/rules.py, tommy/fillers.py, tommy/skills/media.py, tommy/skills/notes.py, tommy/conversation.py, tommy/app.py, tommy/spoken_numbers.py, tests
 - **Metrics:** Replayed session: replies grew 0.3 s → 3–4 s over the conversation before; about 0.5 s (spoken) and 1.7–2.2 s (actions) after. All tests, ruff, mypy (97 files) and the router check pass.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 575e877
 - **Follow-ups:** speech while Tommy is thinking is still dropped (the "for eight minutes" cut-off); a corrected reminder time makes a second reminder; timers can't be stopped or changed; music can false-trigger the wake word ("hey tommy" model plus a verifier); turn on save_turn_audio to study mishearings.
 
 ### 2026-12-18 00:30 IST — Fine-tuning round three prepared (not trained)
@@ -83,7 +83,7 @@ Rules:
 - **Tech used:** the existing simulator and MLX trainer; no new libraries.
 - **Files:** tommy/brain/tuned.py, tommy/brain/__init__.py, tommy/spoken_numbers.py, training/make_data.py, training/words.py, training/train.py, tests/test_tuned_brain.py, tests/test_router.py, docs/adr/0016-fine-tuned-local-model.md, training/README.md, PLAN.md
 - **Metrics:** 7,602 training and 401 validation examples (round two: 5,700 and 300), longest 355 tokens; 1,901 steps, about 135 minutes. Router 64/64.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 575e877
 - **Follow-ups:** train and test round three (asks first); "Sorry, 8" after a reminder adds a second reminder instead of moving the first.
 
 ### 2026-12-16 13:25 IST — Fine-tuning round two: results
@@ -94,7 +94,7 @@ Rules:
 - **Tech used:** mlx-lm LoRA, Ollama int4.
 - **Files:** tommy/brain/tuned.py, evals/conversations.yaml, evals/run_conversations.py, evals/run_evals.py, training/make_data.py, training/words.py
 - **Metrics:** training 98.4 min, peak 5.2 GB. Qwen3.5 4B for comparison: 42/50, 90/98, 81/88.
-- **Commit / PR:** not committed yet
+- **Commit / PR:** 575e877
 - **Follow-ups:** round three.
 
 ### 2026-12-16 13:05 IST — Detailed design document
