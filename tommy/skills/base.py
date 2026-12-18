@@ -20,8 +20,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from tommy.intents import Intent, Tier, tier_of
+from tommy.intents import NOT_LOGGED, Intent, Tier, tier_of
 from tommy.notes import NoteStore
+from tommy.timers import Timers
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +78,9 @@ class SkillContext:
     taking_notes: TakingNotes | None = None
     last_added: tuple[str, str] | None = None  # ("note" | "reminder", text), for "delete that"
     background: set[asyncio.Task[None]] = field(default_factory=set)
+    timers: Timers = field(default_factory=Timers)
+    # What Spotify is doing, e.g. "playing Blinding Lights by The Weeknd" (live app only).
+    now_playing: str = ""
 
     def in_background(self, work: Coroutine[Any, Any, None], if_it_fails: str) -> None:
         """Do slow work after answering. Tommy speaks up if it fails."""
@@ -152,10 +156,13 @@ class Skill:
         if ctx.dry_run:
             return SkillResult(speech="Done.", detail="dry run: no action taken")
         try:
-            return await self.handler(args, ctx)
+            result = await self.handler(args, ctx)
         except Exception as e:
             log.exception("skill %s failed", self.intent)
             return SkillResult(speech="Sorry, that didn't work.", ok=False, detail=repr(e))
+        if result.ok and self.intent not in NOT_LOGGED:
+            ctx.notes.add_action(self.intent.value, result.speech, ctx.heard)
+        return result
 
 
 class SkillRegistry:

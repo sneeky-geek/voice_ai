@@ -9,5 +9,5 @@ def test_cli_overrides_settings() -> None:
 
 def test_defaults_when_no_flags() -> None:
     settings = build_settings(parse_args([]))
-    assert settings.stt_backend == "parakeet"
+    assert settings.stt_backend == "whisper"
     assert settings.earcon is True

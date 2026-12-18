@@ -15,6 +15,24 @@ DEFAULT_PATH = Path.home() / "Library" / "Application Support" / "Tommy" / "note
 
 
 @dataclass(frozen=True)
+class Action:
+    """Something Tommy did, kept so it can say later what it did and when."""
+
+    at: float  # time.time()
+    intent: str
+    said: str  # what Tommy said about it, e.g. "Playing Blinding Lights by The Weeknd."
+    heard: str  # what the user said
+
+
+@dataclass(frozen=True)
+class SavedTimer:
+    id: int
+    label: str
+    seconds: int
+    ends: float  # time.time() when it goes off
+
+
+@dataclass(frozen=True)
 class Note:
     id: int
     text: str
@@ -27,7 +45,11 @@ class NoteStore:
     def __init__(self, path: Path | None = None) -> None:
         if path is not None:
             path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path or ":memory:", isolation_level=None)
+        # Shared by threads: speech-to-text reads list items for its hints on its own thread.
+        # Python's SQLite is built "serialized" (threadsafety 3), so that is safe.
+        self._db = sqlite3.connect(
+            path or ":memory:", isolation_level=None, check_same_thread=False
+        )
         if path is not None:
             path.chmod(0o600)  # only this user can read it
             self._db.execute("PRAGMA journal_mode = WAL")
@@ -35,6 +57,54 @@ class NoteStore:
             "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL,"
             " list TEXT NOT NULL DEFAULT '', created REAL NOT NULL, removed REAL)"
         )
+        # What Tommy did: for "what was that song earlier?" and the "Earlier:" line.
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS actions (at REAL NOT NULL, intent TEXT NOT NULL,"
+            " said TEXT NOT NULL, heard TEXT NOT NULL)"
+        )
+        self._db.execute("CREATE INDEX IF NOT EXISTS actions_at ON actions (at)")
+        # Running timers, so they still go off after Tommy restarts. A row goes when it ends.
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS timers (id INTEGER PRIMARY KEY, label TEXT NOT NULL,"
+            " seconds INTEGER NOT NULL, ends REAL NOT NULL)"
+        )
+
+    def add_action(self, intent: str, said: str, heard: str, at: float | None = None) -> None:
+        self._db.execute(
+            "INSERT INTO actions (at, intent, said, heard) VALUES (?, ?, ?, ?)",
+            (time.time() if at is None else at, intent, said, heard),
+        )
+
+    def actions(self, since: float, before: float | None = None) -> list[Action]:
+        """Oldest first."""
+        rows = self._db.execute(
+            "SELECT at, intent, said, heard FROM actions WHERE at >= ? AND at < ? ORDER BY at",
+            (since, time.time() + 1 if before is None else before),
+        )
+        return [Action(*row) for row in rows]
+
+    def lists(self) -> dict[str, list[str]]:
+        """Every list that has something on it, with its items in the order added."""
+        out: dict[str, list[str]] = {}
+        rows = self._db.execute(
+            "SELECT list, text FROM notes WHERE list != '' AND removed IS NULL ORDER BY id"
+        )
+        for name, text in rows:
+            out.setdefault(name, []).append(text)
+        return out
+
+    def add_timer(self, label: str, seconds: int, ends: float) -> int:
+        cur = self._db.execute(
+            "INSERT INTO timers (label, seconds, ends) VALUES (?, ?, ?)", (label, seconds, ends)
+        )
+        return int(cur.lastrowid or 0)
+
+    def end_timer(self, timer_id: int) -> None:
+        self._db.execute("DELETE FROM timers WHERE id = ?", (timer_id,))
+
+    def timers(self) -> list[SavedTimer]:
+        rows = self._db.execute("SELECT id, label, seconds, ends FROM timers ORDER BY id")
+        return [SavedTimer(*row) for row in rows]
 
     def add(self, text: str, list_name: str = "") -> None:
         self._db.execute(

@@ -132,4 +132,7 @@ async def test_old_turns_are_forgotten() -> None:
     for i in range(20):
         await collect(brain, f"tell me fact number {i}")
     users = [m for m in client.requests[-1]["messages"] if m["role"] == "user"]
-    assert len(users) == 12 and "number 8" in users[0]["content"]
+    # The older half goes at once (at 12 turns), so most requests start the same way.
+    assert len(users) == 8 and "number 12" in users[0]["content"]
+    before, after = client.requests[-2]["messages"], client.requests[-1]["messages"]
+    assert after[: len(before)] == before  # earlier messages unchanged: Ollama reuses them

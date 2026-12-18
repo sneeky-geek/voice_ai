@@ -38,6 +38,11 @@ def test_other_cases_are_never_routed_wrongly(case: EvalCase) -> None:
         ("Hey Tommy, open Chrome please.", "open chrome"),
         ("can you play coldplay for me", "play coldplay"),
         ("go to youtube.com", "go to youtube.com"),
+        (
+            "Okay, uh open Spotify and play uh blinding lights by the week.",
+            "open spotify and play blinding lights by the week",
+        ),
+        ("play umm hum by the weeknd", "play hum by the weeknd"),
         ("set volume to 30%", "set volume to 30 percent"),
     ],
 )
@@ -68,6 +73,15 @@ def test_parse_number(words: str, n: float | None) -> None:
         ("one hour", 3600),
         ("an hour and a half", 5400),
         ("1 hour 30 minutes", 5400),
+        ("one hour and ten minutes", 4200),
+        ("half an hour", 1800),
+        ("a quarter of an hour", 900),
+        ("three quarters of an hour", 2700),
+        ("two and a half minutes", 150),
+        ("a couple of minutes", 120),
+        ("Forty Minutes", 2400),
+        ("a few minutes", None),
+        ("15", None),
         ("forever", None),
     ],
 )

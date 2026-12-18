@@ -1,8 +1,7 @@
-"""Notes, lists, reminders, spoken times, and Clock timers."""
+"""Notes, lists, reminders and spoken times."""
 
 from __future__ import annotations
 
-import asyncio
 import datetime as dt
 from pathlib import Path
 
@@ -12,7 +11,7 @@ from tommy.brain import Brain
 from tommy.brain.tuned import TunedBrain
 from tommy.intents import Intent
 from tommy.notes import NoteStore
-from tommy.skills import default_registry, macos, reminders
+from tommy.skills import default_registry, macos
 from tommy.skills.base import SkillContext, TakingNotes
 from tommy.skills.notes import own_words
 from tommy.telemetry.trace import TurnTrace
@@ -151,57 +150,6 @@ async def test_reading_and_ticking_off_reminders(monkeypatch: pytest.MonkeyPatch
     assert done == ["Call the bank"]
 
 
-@pytest.mark.parametrize(
-    ("installed", "label", "chimes", "announced"),
-    [
-        (True, None, 0, []),  # Clock rings by itself
-        (True, "tea", 0, ["Your 1 second tea timer is done."]),
-        (False, None, 1, ["Your 1 second timer is done."]),
-    ],
-)
-async def test_timers_use_the_clock_app_or_fall_back(
-    monkeypatch: pytest.MonkeyPatch,
-    installed: bool,
-    label: str | None,
-    chimes: int,
-    announced: list[str],
-) -> None:
-    calls: list[str] = []
-
-    async def fake(*cmd: str, timeout: float = 10.0) -> str:
-        calls.append(" ".join(cmd[:2]))
-        return "Tommy Timer" if installed else ""
-
-    monkeypatch.setattr(macos, "run", fake)
-    said: list[str] = []
-    await run(SkillContext(announce=said.append), Intent.TIMER_SET, seconds=1, label=label)
-    await asyncio.sleep(1.1)
-    assert calls.count("shortcuts run") == installed
-    assert sum(c.startswith("afplay") for c in calls) == chimes
-    assert said == announced
-
-
-async def test_a_faulty_shortcut_is_only_tried_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    tried: list[str] = []
-
-    async def fake(*cmd: str, timeout: float = 10.0) -> str:
-        if cmd[:2] == ("shortcuts", "run"):
-            tried.append(cmd[2])
-            raise macos.CommandError("Please provide a duration for the timer.")
-        return "Tommy Timer"
-
-    monkeypatch.setattr(macos, "run", fake)
-    monkeypatch.setattr(reminders, "_broken", False)
-    said: list[str] = []
-    ctx = SkillContext(announce=said.append)
-    await run(ctx, Intent.TIMER_SET, seconds=1)
-    await asyncio.sleep(0.05)
-    await run(ctx, Intent.TIMER_SET, seconds=1)
-    await asyncio.sleep(1.2)
-    assert tried == ["Tommy Timer"]
-    assert len(said) == 2  # both timers still went off
-
-
 async def test_taking_notes_skips_the_model_and_stays_silent() -> None:
     async def generate(prompt: str):  # type: ignore[no-untyped-def]
         prompts.append(prompt)
@@ -215,7 +163,7 @@ async def test_taking_notes_skips_the_model_and_stays_silent() -> None:
     async def say(text: str) -> str:
         return "".join([c async for c in brain.respond(text, TurnTrace())])
 
-    assert "Go ahead" in await say("Let me dictate a few points")
+    assert "Taking notes" in await say("Let me dictate a few points")
     assert await say("The launch moves to March.") == ""
     assert await say("Play it safe on pricing") == ""  # not a music command
     assert await say("Okay, I'm done.") == "Saved 2 points."
@@ -223,6 +171,60 @@ async def test_taking_notes_skips_the_model_and_stays_silent() -> None:
     assert [n.text for n in ctx.notes.all()] == [
         "Play it safe on pricing", "The launch moves to March"]  # fmt: skip
 
+    assert "Taking notes" in await say("take notes")
+    assert await say("Thank you.") == "Okay, nothing saved."
+
     ctx.taking_notes = TakingNotes(1, last=-1000.0)  # went quiet long ago
     await say("what's the meaning of life")
-    assert len(prompts) == 2 and len(ctx.notes.all()) == 2
+    assert len(prompts) == 3 and len(ctx.notes.all()) == 2
+
+
+async def test_note_taking_only_starts_when_asked() -> None:
+    """Qwen once chose note_start for "I'm doing well too": every later line was saved silently."""
+
+    async def generate(prompt: str):  # type: ignore[no-untyped-def]
+        yield "> note_start {}"
+
+    ctx = SkillContext()
+    registry = default_registry()
+    brain = Brain(registry, ctx, TunedBrain(registry, ctx, generate))
+    reply = "".join([c async for c in brain.respond("I'm doing well too.", TurnTrace())])
+    assert reply == "Sorry, what was that?" and ctx.taking_notes is None
+    for asked in ("I want to dictate a few points", "take this down", "can you write this down",
+                  "jot some things down for me", "take some notes"):  # fmt: skip
+        ctx.heard = asked
+        await registry.get(Intent.NOTE_START).run({}, ctx)
+        assert ctx.taking_notes is not None, asked
+        ctx.taking_notes = None
+
+
+async def test_made_up_times_and_empty_notes_are_asked_about() -> None:
+    """From a real session: Qwen set the dentist reminder for "Friday at 6 PM" unasked,
+    and saved "Could you note down my parking spot?" as the note."""
+    ctx, registry = SkillContext(dry_run=False), default_registry()
+
+    async def run(intent: Intent, heard: str, args: dict[str, object]) -> str:
+        ctx.heard = heard
+        return (await registry.get(intent).run(args, ctx)).speech
+
+    asked = await run(Intent.REMINDER_ADD, "Can you also remind me to call the dentist?",
+                      {"task": "call the dentist", "when": "on Friday at 6 PM"})  # fmt: skip
+    assert asked == "When should I remind you?"
+    empty = await run(Intent.NOTE_ADD, "Could you note down my parking spot?",
+                      {"starts_with": "my parking spot"})  # fmt: skip
+    assert empty == "Sure. What should I write down?"
+    assert ctx.notes.all() == []
+    assert (
+        await run(Intent.NOTE_ADD, "Note that I parked in bay B42", {"starts_with": "I parked in"})
+        == "Noted."
+    )
+    assert [n.text for n in ctx.notes.all()] == ["I parked in bay B42"]
+
+
+def test_a_time_counts_as_said_in_digits_or_words() -> None:
+    from tommy.skills.notes import _said
+
+    assert _said("tomorrow at 8 PM", "Sorry, eight.")
+    assert _said("tomorrow at 6 PM", "I meant tomorrow.")
+    assert _said("Monday morning", "Monday morning.")
+    assert not _said("on Friday at 6 PM", "remind me to call the dentist")

@@ -49,7 +49,8 @@ class Examples:
         return row
 
     def process(self, row: dict[str, Any]) -> tuple[list[int], int]:
-        prompt = render_prompt([Turn(**t) for t in row["history"]], row["user"], row["date"])
+        prompt = render_prompt([Turn(**t) for t in row["history"]], row["user"], row["date"],
+                               str(row.get("now", "")))  # fmt: skip
         start = self._tokenizer.encode(prompt, add_special_tokens=False)
         reply = self._tokenizer.encode(row["reply"] + END, add_special_tokens=False)
         return [*start, *reply], len(start)
@@ -82,12 +83,15 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument("--name", default="tommy-1.7b")
     p.add_argument("--base", default=BASE)
-    p.add_argument("--iters", type=int, default=1425, help="steps (1,425 = one epoch)")
+    p.add_argument("--iters", type=int, help="steps (default: one pass over the examples)")
     p.add_argument("--batch", type=int, default=4, help="examples per step")
     p.add_argument("--rate", type=float, default=1e-4, help="peak learning rate")
     p.add_argument("--rank", type=int, default=16, help="size of the LoRA add-ons")
     p.add_argument("--layers", type=int, default=16, help="train the last N of 28 layers")
     a = p.parse_args()
+    if a.iters is None:
+        examples = len((DATA / "train.jsonl").read_text().splitlines())
+        a.iters = -(-examples // a.batch)  # one epoch, rounded up
 
     mx.random.seed(7)
     np.random.seed(7)

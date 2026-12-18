@@ -62,7 +62,9 @@ class Brain:
         if point is not None:  # dictating notes: no model, and no reply until "done"
             trace.path = TurnPath.FAST
             trace.mark(Stage.ROUTED)
-            if point:
+            if point:  # "Saved 3 points.": the model should know, for "read those back"
+                if self._llm is not None:
+                    self._llm.remember_fast_path(text, point)
                 yield point
             return
 

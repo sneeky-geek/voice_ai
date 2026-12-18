@@ -82,18 +82,13 @@ These need `qwen3.5:4b` or Claude for now: the fine-tuned model hasn't learned t
 Notes are kept in `~/Library/Application Support/Tommy/notes.db`.
 
 **Setup.** The first reminder makes macOS ask whether Tommy may control Reminders: allow it.
-For timers in the Clock app, add the shortcut once:
 
-```bash
-open "shortcuts/Tommy Timer.shortcut"   # then click Add Shortcut
-```
-
-Adding it loses the timer's length, so set that by hand: double-click Tommy Timer in the
-Shortcuts app, right-click the length in the last step, choose **Select Variable** and click
-**Numbers**. Then change the unit to **seconds**. It must read "Start timer for Numbers
-seconds"; with minutes, a 5-minute timer would run for 5 hours.
-
-Without it, timers still work but run inside Tommy and are lost when it quits.
+**Timers** need no setup. Tommy keeps them itself, so you can change or cancel them:
+"set a pasta timer for 10 minutes", "no, make it 12", "how long is left?", "cancel the
+pasta timer", "cancel all my timers". When one ends you get a notification with a chime,
+and Tommy says which timer it was. If Tommy quits, its timers carry on when it starts
+again. They don't ring while it's closed: it tells you about any it missed.
+If you added the old "Tommy Timer" shortcut, you can delete it from the Shortcuts app.
 
 ### Spotify
 
@@ -156,7 +151,7 @@ tommy/            the app
   audio/          mic capture, speaker playback
   wakeword/       wake word (openWakeWord)
   vad/            voice activity (Silero) + end-of-turn detection (Smart Turn)
-  stt/            speech-to-text (Parakeet / Whisper on MLX)
+  stt/            speech-to-text (Whisper by default, or Parakeet, on MLX)
   tts/            text-to-speech (Kokoro on MLX)
   mlx_thread.py   keeps all GPU (MLX) work on one thread
   brain/          fast path + Claude with tools
@@ -167,7 +162,6 @@ tommy/            the app
   intents.py      intents Tommy understands + permission tiers
   config.py       settings and latency budgets
 evals/            eval set (cases.yaml) and recording script
-shortcuts/        the shortcut that starts timers in the Clock app
 training/         fine-tuning Tommy's own small model
 tests/            unit tests
 docs/             design docs and ADRs

@@ -157,7 +157,7 @@ async def main() -> None:
     p.add_argument("--only", help="comma-separated case ids")
     p.add_argument("--llm", choices=["local", "tuned", "claude"], help="default: local")
     p.add_argument("--local-model", help="Ollama model, e.g. qwen3.5:4b")
-    p.add_argument("--model", help="override the Claude model")
+    p.add_argument("--model", help="Ollama or Claude model name")
     p.add_argument("--effort", choices=["low", "medium", "high"])
     p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--fixed-apps", action="store_true", help="fixed app list, not this Mac's")
@@ -180,7 +180,10 @@ async def main() -> None:
     if a.local_model:
         settings = settings.model_copy(update={"local_model": a.local_model})
     if a.model:
-        settings = settings.model_copy(update={"llm_model": a.model})
+        key = {"local": "local_model", "tuned": "tuned_model"}.get(
+            settings.llm_backend, "llm_model"
+        )
+        settings = settings.model_copy(update={key: a.model})
     if a.effort:
         settings = settings.model_copy(update={"llm_effort": a.effort})
 

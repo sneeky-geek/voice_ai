@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from tommy.fillers import HESITATION
 from tommy.intents import Intent
 from tommy.skills import macos
 from tommy.skills.base import NoArgs, Skill, SkillArgs, SkillContext, SkillResult
@@ -63,6 +64,8 @@ async def _device() -> str | None:
 
 
 async def _find(args: PlayArgs, kind: str) -> dict[str, Any] | None:
+    query = " ".join(HESITATION.sub(" ", args.query).split())  # a model may keep the "uh"
+    args = args.model_copy(update={"query": query or args.query})
     if args.artist:  # "Blinding Lights by The Weeknd" + artist "The Weeknd" -> "Blinding Lights"
         suffix = f" by {args.artist}".lower()
         if args.query.lower().endswith(suffix):

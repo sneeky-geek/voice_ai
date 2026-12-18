@@ -15,9 +15,10 @@ and heavy apps first. `caffeinate -i` stops the Mac going to sleep when idle; ke
 
 ```bash
 # 1. Write the examples (seconds)
-uv run python -m training.make_data
+uv run python -m training.make_data --examples 8000
 
-# 2. Train (about 100 minutes on an M3). Try --iters 20 --name trial first.
+# 2. Train: one pass over the examples (about 135 minutes on an M3 for 8,000).
+#    Try --iters 20 --name trial first.
 caffeinate -i uv run --group train python -m training.train
 
 # 3. Merge the trained add-on into the model
@@ -50,7 +51,9 @@ uv run tommy --llm tuned
    it is easy. The evals are the real result.
 7. **Shrink last, then test again.** 4-bit weights cut the model from 3.4 to about 1 GB.
    Ours kept its score, though a few different answers changed.
-8. **Fine-tuning teaches behaviour, not facts.** A 1.7B model knows little, and more
+8. **Let code do exact work.** The model copies a timer's length as said ("forty minutes")
+   and code works out the seconds. The model is good at spotting things, bad at arithmetic.
+9. **Fine-tuning teaches behaviour, not facts.** A 1.7B model knows little, and more
    examples won't fix that. Send facts to a search or a bigger model.
 
 ## Results (2026-12-16, M3 16 GB, through Ollama)
@@ -64,6 +67,9 @@ uv run tommy --llm tuned
 | Memory | 6.1–12.6 GB | 2.3 GB |
 
 The accuracy gaps are too small to call. Speed and memory are the real gains.
+
+Round two changed only the examples. It fixed what it aimed at but set wrong timer lengths,
+so round one is still the one to use. Details and round three's changes: ADR 0016.
 
 ## Improving it
 

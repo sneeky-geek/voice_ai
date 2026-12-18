@@ -19,6 +19,7 @@ from tommy.skills.base import (
     SkillResult,
     TakingNotes,
 )
+from tommy.spoken_numbers import parse_number
 from tommy.when import parse_when, say_when
 
 READ_ALOUD = 4  # more than this is tiring to listen to
@@ -91,6 +92,8 @@ def _read(entries: list[str]) -> str:
 
 async def add_note(args: NoteArgs, ctx: SkillContext) -> SkillResult:
     text = own_words(ctx.heard or args.starts_with, args.starts_with)
+    if text.endswith("?"):  # "Could you note down my parking spot?": nothing to write yet
+        return SkillResult("Sure. What should I write down?", ok=False, detail=text)
     ctx.notes.add(text)
     ctx.last_added = ("notes", text)
     return SkillResult("Noted.", detail=text)
@@ -107,7 +110,26 @@ async def add_to_list(args: ListArgs, ctx: SkillContext) -> SkillResult:
     return SkillResult(f"Added {' and '.join(items)}.", detail=f"on the {name} list")
 
 
+_NOT_A_TIME = {"at", "on", "in", "the", "this", "next", "a", "an", "am", "pm", "o'clock", "of"}
+
+
+def _words(text: str) -> set[str]:
+    """Words as digits where they're numbers: 'eight' and '8' match."""
+    out = set()
+    for word in re.findall(r"[\w']+", text.lower()):
+        n = parse_number(word) if word not in ("a", "an") else None
+        out.add(str(int(n)) if n is not None and n == int(n) else word)
+    return out
+
+
+def _said(when: str, heard: str) -> bool:
+    """Did the user say any of this time? Models sometimes make one up."""
+    return bool((_words(when) - _NOT_A_TIME) & _words(heard))
+
+
 async def add_reminder(args: ReminderArgs, ctx: SkillContext) -> SkillResult:
+    if args.when and ctx.heard and not _said(args.when, ctx.heard):
+        args = args.model_copy(update={"when": None})  # a time the user never said
     if not args.when:
         return SkillResult("When should I remind you?")
     now = dt.datetime.now()
@@ -173,15 +195,25 @@ async def _finish_reminder(about: str | None, ctx: SkillContext) -> SkillResult:
     return SkillResult(f"Ticked off {name}.")
 
 
+# Words someone uses when they want notes taken. A model sometimes starts note-taking for
+# "I'm doing well too", and then everything said is silently written down.
+_ASKS_FOR_NOTES = re.compile(
+    r"\b(?:notes?|dictat\w*|write|writing|jot|points?|take (?:this |that |it )?down|minutes)\b",
+    re.I,
+)
+
+
 async def start_notes(args: NoArgs, ctx: SkillContext) -> SkillResult:
+    if ctx.heard and not _ASKS_FOR_NOTES.search(ctx.heard):
+        return SkillResult("Sorry, what was that?", ok=False, detail="no sign they asked for notes")
     ctx.taking_notes = TakingNotes()
-    return SkillResult("Go ahead. Say done when you're finished.")
+    return SkillResult("Taking notes. I'll stay quiet until you say done.")
 
 
 _FINISHED = re.compile(
     r"^(?:ok(?:ay)?[, ]+)?(?:(?:i'?m |we'?re |all )?(?:done|finished)|"
     r"that'?s (?:all|it|everything)|(?:stop|end|finish)(?: taking)?(?: the)? notes?|"
-    r"stop|save (?:it|that|them))"
+    r"stop|save (?:it|that|them)|thanks?(?: you)?)"
     r"(?:[, ]+(?:thanks?(?: you)?|tommy))*[.!]*$",
     re.I,
 )

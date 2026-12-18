@@ -22,7 +22,9 @@ class Intent(StrEnum):
     VOLUME_SET = "system.volume_set"
     VOLUME_CHANGE = "system.volume_change"
     MUTE = "system.mute"
-    TIMER_SET = "timer.set"
+    TIMER_SET = "timer.set"  # also changes the length of one just started
+    TIMER_CANCEL = "timer.cancel"
+    TIMER_SHOW = "timer.show"  # how long is left
     CLOCK = "system.clock"  # the time or date
     # Notes, lists and reminders
     NOTE_ADD = "note.add"
@@ -54,15 +56,25 @@ class Intent(StrEnum):
     HELP = "assistant.help"
     SMALLTALK = "assistant.smalltalk"
     UNSUPPORTED = "assistant.unsupported"  # asked for something Tommy has no skill for
+    HISTORY = "assistant.history"  # what Tommy did earlier ("what was that song?")
 
 
 TIERS: dict[Intent, Tier] = {
     Intent.QUIT_APP: Tier.CHANGES_STATE,
     Intent.TIMER_SET: Tier.CHANGES_STATE,
+    Intent.TIMER_CANCEL: Tier.CHANGES_STATE,
     Intent.REMINDER_ADD: Tier.CHANGES_STATE,
     Intent.NOTE_REMOVE: Tier.CHANGES_STATE,
     Intent.BOOK: Tier.IRREVERSIBLE,
 }
+
+
+# Only reading or talking: not worth remembering as something Tommy did.
+NOT_LOGGED = {
+    Intent.CLOCK, Intent.NOTE_SHOW, Intent.TIMER_SHOW, Intent.HISTORY, Intent.ANSWER,
+    Intent.CONFIRM, Intent.CANCEL, Intent.CLARIFY, Intent.HELP, Intent.SMALLTALK,
+    Intent.UNSUPPORTED,
+}  # fmt: skip
 
 
 def tier_of(intent: Intent) -> Tier:

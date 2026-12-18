@@ -58,13 +58,18 @@ def read_reply(text: str) -> tuple[list[Call], str]:
     return calls, " ".join(s for s in spoken if s and not s.startswith(">"))
 
 
-def render_prompt(history: list[Turn], user: str, date: str) -> str:
-    """The exact text the model sees (ChatML, thinking switched off)."""
+def render_prompt(history: list[Turn], user: str, date: str, now: str = "") -> str:
+    """The exact text the model sees (ChatML, thinking switched off).
+
+    ``now``: what is going on, from ``tommy.session.format_now``; only on the newest turn.
+    """
     out = [f"<|im_start|>system\n{SYSTEM.replace('{date}', date)}{END}\n"]
     said = ""  # the spoken result of the previous turn's actions
-    for turn in [*history, Turn(user)]:
+    turns = [*history, Turn(user)]
+    for i, turn in enumerate(turns):
         lead = f"(Tommy said: {said})\n" if said else ""
-        out.append(f"<|im_start|>user\n{lead}{turn.user}{END}\n<|im_start|>assistant\n")
+        tail = f"\n[{now}]" if now and i == len(turns) - 1 else ""
+        out.append(f"<|im_start|>user\n{lead}{turn.user}{tail}{END}\n<|im_start|>assistant\n")
         said = turn.result
         if turn.reply:
             out.append(f"{turn.reply}{END}\n")

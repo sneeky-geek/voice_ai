@@ -134,7 +134,7 @@ def _flags_first(pattern: str) -> str:
 
 
 async def converse(conv: dict[str, Any], settings: Settings, verbose: bool) -> list[dict[str, Any]]:
-    ctx = SkillContext()
+    ctx = SkillContext()  # notes stay in memory
     brain = make_brain(settings, ctx)
     rows = []
     for turn in conv["turns"]:
@@ -156,7 +156,7 @@ async def converse(conv: dict[str, Any], settings: Settings, verbose: bool) -> l
 
 async def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    p.add_argument("--only", help="conversation id")
+    p.add_argument("--only", help="conversation id, or how it starts, e.g. blind2")
     p.add_argument("--llm", choices=["local", "tuned", "claude"], default="local",
                    help="claude is billed")  # fmt: skip
     p.add_argument("--mlx", metavar="MODEL", help="run a model straight from training (MLX)")
@@ -175,7 +175,7 @@ async def main() -> None:
     await make_brain(settings, SkillContext()).warm_up()
     rows: list[dict[str, Any]] = []
     for conv in yaml.safe_load(FILE.read_text())["conversations"]:
-        if not a.only or conv["id"] == a.only:
+        if conv["id"].startswith(a.only or ""):
             rows += await converse(conv, settings, a.verbose)
 
     good = sum(not r["wrong"] for r in rows)

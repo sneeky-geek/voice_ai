@@ -20,6 +20,7 @@ from typing import Any
 
 import anthropic
 
+from tommy import session
 from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
 from tommy.telemetry.trace import Stage, TurnTrace
 
@@ -46,8 +47,11 @@ answer in a sentence or two. For general knowledge you are sure of, just answer.
 - If a request is ambiguous or missing something essential (e.g. "open it", "set a timer" \
 with no duration), ask one short question instead of guessing.
 - You cannot book, buy or pay for anything yet. If asked, say that booking is coming soon.
-- Each user message starts with the current local date and time in brackets; use it for \
-anything time-related.
+- Each user message starts, in brackets, with the local date and time and what is going on \
+("Now:" the song playing, running timers, lists). A conversation's first message may also say \
+what you did "Earlier:". Use these for "pause it", "what's playing", "cancel the timer" and \
+time questions, without mentioning the brackets. For things done longer ago, call \
+assistant_history.
 """
 
 
@@ -89,8 +93,15 @@ class ClaudeBrain:
         if time.monotonic() - self._last_turn > self._timeout:
             self._messages = []
         self._last_turn = time.monotonic()
-        stamp = time.strftime("%a %d %b %Y, %H:%M %Z")
-        self._messages.append({"role": "user", "content": f"[{stamp}] {user_text}"})
+        self._messages.append({"role": "user", "content": self._stamped(user_text)})
+
+    def _stamped(self, user_text: str) -> str:
+        """'[time · Now: …] words', and on a conversation's first message what was done
+        before it ("Earlier: …"). Facts kept by code (tommy/session.py)."""
+        stamp = " · ".join(filter(None, [time.strftime("%a %d %b %Y, %H:%M %Z"),
+                                         session.now_line(self._ctx)]))  # fmt: skip
+        earlier = session.earlier(self._ctx, before=time.time()) if not self._messages else ""
+        return f"[{stamp}]{f' [{earlier}]' if earlier else ''} {user_text}"
 
     def remember_fast_path(
         self, user_text: str, reply: str, calls: Sequence[SkillCall] = ()
@@ -99,9 +110,8 @@ class ClaudeBrain:
         if time.monotonic() - self._last_turn > self._timeout:
             self._messages = []
         self._last_turn = time.monotonic()
-        stamp = time.strftime("%a %d %b %Y, %H:%M %Z")
         self._messages += [
-            {"role": "user", "content": f"[{stamp}] {user_text}"},
+            {"role": "user", "content": self._stamped(user_text)},
             {"role": "assistant", "content": reply},
         ]
 

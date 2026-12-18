@@ -96,11 +96,12 @@ class FakeSpeaker:
 
 
 def make_loop(
-    speaker: FakeSpeaker, stt: FakeSTT | None = None, **settings: object
+    speaker: FakeSpeaker, stt: FakeSTT | None = None, ducker: object = None, **settings: object
 ) -> tuple[VoiceLoop, list[TurnRecord]]:
     turns: list[TurnRecord] = []
     settings.setdefault("followup_window_ms", 0)  # one command per wake word
     loop = VoiceLoop(
+        ducker=ducker,  # type: ignore[arg-type]
         settings=Settings(earcon=False, **settings),
         wake=FakeWake(),
         vad=FakeVAD(),
@@ -146,6 +147,29 @@ async def test_full_turn_echoes_transcript() -> None:
     for stage in (Stage.WAKE_DETECTED, Stage.USER_STOPPED, Stage.STT_FINAL, Stage.ROUTED):
         assert stage in turn.trace.marks_ns
     assert len(speaker.played) == 1
+
+
+class FakeDucker:
+    def __init__(self) -> None:
+        self.events: list[str] = []
+
+    def duck(self) -> None:
+        self.events.append("down")
+
+    def restore(self) -> None:
+        self.events.append("up")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("speech", [5, 0])  # a command, or a false wake with no speech
+async def test_music_is_turned_down_only_while_listening(speech: int) -> None:
+    ducker = FakeDucker()
+    loop, _ = make_loop(FakeSpeaker(), ducker=ducker, no_speech_timeout_ms=400)
+    await feed(loop, [SILENCE, WAKE])
+    assert ducker.events == ["down"]
+    await feed(loop, [SPEECH] * speech + [SILENCE] * 6, start=2)
+    await settle(loop)
+    assert loop.state is State.IDLE and ducker.events == ["down", "up"]
 
 
 @pytest.mark.asyncio

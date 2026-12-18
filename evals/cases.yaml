@@ -28,6 +28,16 @@ cases:
   - {id: sys-019, text: "timer for 25 minutes", intent: timer.set, args: {seconds: 1500}, tags: [fast-path]}
   - {id: sys-020, text: "set a timer for 30 seconds", intent: timer.set, args: {seconds: 30}, tags: [fast-path]}
   - {id: sys-021, text: "set a timer for one hour", intent: timer.set, args: {seconds: 3600}, tags: [fast-path]}
+  - {id: sys-022, text: "cancel the timer", intent: timer.cancel, args: {}, tags: [fast-path]}
+  - {id: sys-023, text: "stop the pasta timer", intent: timer.cancel, args: {label: pasta}, tags: [fast-path]}
+  - {id: sys-024, text: "cancel all my timers", intent: timer.cancel, args: {all: true}, tags: [fast-path]}
+  - {id: sys-025, text: "how long is left on the timer", intent: timer.show, args: {}, tags: [fast-path]}
+  - {id: sys-026, text: "any timers running", intent: timer.show, args: {}, tags: [fast-path]}
+  - {id: sys-027, text: "change the timer to 15 minutes", intent: timer.set, args: {seconds: 900}, tags: [fast-path]}
+  - {id: sys-028, text: "I don't need that timer anymore", intent: timer.cancel, args: {}, tags: [llm]}
+  - {id: sys-029, text: "what was that song you played earlier", intent: assistant.history, args: {about: song}, tags: [fast-path]}
+  - {id: sys-030, text: "what did we do earlier", intent: assistant.history, args: {}, tags: [fast-path]}
+  - {id: sys-031, text: "remind me which video you put on before lunch", intent: assistant.history, args: {}, tags: [llm]}
 
   # ---------- Music (Spotify) ----------
   - {id: mus-001, text: "play blinding lights by the weeknd", intent: media.play, args: {query: blinding lights, artist: the weeknd}, tags: [fast-path]}

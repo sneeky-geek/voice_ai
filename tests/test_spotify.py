@@ -113,3 +113,21 @@ async def test_artist_repeated_in_query_is_removed(api: FakeAPI) -> None:
     args = PlayArgs(query="Blinding Lights by The Weeknd", artist="The Weeknd")
     await media_play(args, SkillContext())
     assert api.searches[0] == ("track:Blinding Lights artist:The Weeknd", "track")
+
+
+def _track(name: str, artist: str) -> dict[str, object]:
+    return {"name": name, "artists": [{"name": artist}]}
+
+
+def test_the_best_match_by_name_wins_over_spotifys_first_result() -> None:
+    from tommy.skills.spotify import best_match
+
+    # What Spotify really returned for "blinding lights" (Starboy first with limit=1).
+    results = [_track("Starboy", "The Weeknd"), _track("Blinding Lights - slowed", "Slawd"),
+               _track("Blinding Lights", "The Weeknd"),
+               _track("Blinding Lights", "Loi")]  # fmt: skip
+    assert best_match(results, "blinding lights") == results[2]
+    assert best_match(results, "track:Blinding Lights artist:The Weeknd") == results[2]
+    assert best_match(results, "blinding lights slowed") == results[1]  # asked for it
+    assert best_match(results, "something new") == results[0]  # no match: Spotify's order
+    assert best_match([], "x") is None

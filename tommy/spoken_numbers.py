@@ -14,13 +14,20 @@ _TENS = {"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "sev
          "eighty": 80, "ninety": 90}  # fmt: skip
 
 
+_PARTS = {"half": 0.5, "a half": 0.5, "quarter": 0.25, "a quarter": 0.25, "three quarters": 0.75,
+          "a couple": 2.0}  # fmt: skip
+
+
 def parse_number(words: str) -> float | None:
-    """'25', 'twenty five', 'twenty-five', 'a', 'half an', '1.5' -> number."""
-    w = words.strip().replace("-", " ")
+    """'25', 'twenty five', 'a', 'half an', 'a quarter of an', 'two and a half' -> number."""
+    w = re.sub(r" of(?: an?)?$| an?$", "", words.strip().lower().replace("-", " "))
     if re.fullmatch(r"\d+(?:\.\d+)?", w):
         return float(w)
-    if w in ("half a", "half an", "half"):
-        return 0.5
+    if w in _PARTS:
+        return _PARTS[w]
+    if m := re.fullmatch(r"(.+?) and a half", w):
+        whole = parse_number(m[1])
+        return None if whole is None else whole + 0.5
     total = 0
     parts = w.split()
     if not parts:
@@ -38,7 +45,7 @@ def parse_number(words: str) -> float | None:
 
 
 _DURATION = re.compile(
-    r"(?P<n>[\w.\- ]+?) ?(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+    r"(?P<n>[\w.\- ]+?) ?\b(?P<unit>seconds?|secs?|minutes?|mins?|hours?|hrs?)\b"
     r"(?: and (?:a )?(?P<half>half))?"
 )
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600}
@@ -48,8 +55,8 @@ def parse_duration(text: str) -> int | None:
     """'10 minutes', 'one hour', 'an hour and a half', '1 hour 30 minutes' -> seconds."""
     total = 0.0
     found = False
-    for m in _DURATION.finditer(text):
-        n = parse_number(m.group("n").removeprefix("and ").strip())
+    for m in _DURATION.finditer(text.lower()):
+        n = parse_number(m.group("n").strip().removeprefix("and "))
         if n is None:
             return None
         if m.group("half"):

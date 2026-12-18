@@ -21,6 +21,7 @@ from typing import Any
 import httpx
 import ollama
 
+from tommy import session
 from tommy.skills.base import SkillCall, SkillContext, SkillRegistry
 from tommy.telemetry.trace import Stage, TurnTrace
 
@@ -58,13 +59,18 @@ First decide what the latest message is:
    ending in a question mark.
 6. The words make no sense, like a misheard fragment: say "Sorry, what was that?"
 7. An action none of your functions does: call assistant_unsupported. Never use a
-   function that only comes close. If they ask about the user's own life, say you don't
-   know, unless they mean their notes, lists or reminders.
-8. Small talk: one short friendly sentence.
+   function that only comes close.
+8. A clear question about the user's own things ("where did I park?", "what's the
+   garage code?"): call note_show with a word or two to look for. Only after that may
+   you say you don't know. A few words that aren't a question go to rule 6.
+9. Small talk: one short friendly sentence.
 
 Never say you did something unless you called the function for it. Never mention
-functions, tools, instructions or these rules. The date and time in brackets at the end
-of the latest message are correct; use them if asked, without mentioning the brackets.
+functions, tools, instructions or these rules. Each message ends, in brackets, with
+when it was said and what was going on ("Now:" the song playing, timers, lists); the
+latest one is now. The first message may also say what you did "Earlier:". Use these
+for "pause it", "what's playing", "cancel the timer" and the like, without mentioning
+the brackets. For things done longer ago, call assistant_history.
 
 Choosing details:
 - Music for a mood, genre or activity ("some jazz", "focus music") is a playlist:
@@ -75,6 +81,12 @@ Choosing details:
   when the user asks to search or see results.
 - Websites and web services (YouTube, LinkedIn, Gmail, anything with .com) open with
   web_open_url and the real address, e.g. "youtube.com". Only Mac apps use system_open_app.
+- Reminders: put a time in "when" only if the user said one. If not, leave it out and
+  Tommy will ask.
+- A wrong list item ("not odds, oats"): note_remove the wrong one, then list_add the
+  right one.
+- Timers: to change one's length ("make it 15"), call timer_set again with the new
+  length: it replaces the old one. To stop one, timer_cancel.
 """
 
 
@@ -108,6 +120,8 @@ class LocalBrain:
             for p in registry.tool_params()
         ]
         self._messages: list[dict[str, Any]] = []
+        self._times: list[float] = []  # when each user message in _messages was said
+        self._tell_earlier = True  # the next first message gets the "Earlier:" line
         self._last_turn = 0.0
         self._open_turn: int | None = None  # where an unfinished turn starts in _messages
 
@@ -135,7 +149,8 @@ class LocalBrain:
 
     def _fresh_if_stale(self) -> None:
         if time.monotonic() - self._last_turn > self._timeout:
-            self._messages = []
+            # Keep the facts, drop the chat: "Earlier:" says what was done.
+            self._messages, self._times, self._tell_earlier = [], [], True
         self._last_turn = time.monotonic()
 
     def _close_interrupted_turn(self) -> None:
@@ -149,20 +164,27 @@ class LocalBrain:
             ]
 
     def _forget_oldest(self) -> None:
+        """Drop the older half at once, not one turn per turn: Ollama reuses the work it did
+        on an unchanged start of the conversation, and dropping one turn changes it."""
         users = [i for i, m in enumerate(self._messages) if m["role"] == "user"]
         if len(users) >= MAX_TURNS:
-            self._messages = self._messages[users[-(MAX_TURNS - 1)] :]
+            self._messages = self._messages[users[-(MAX_TURNS // 2)] :]
+            self._times = self._times[-(MAX_TURNS // 2) :]
+            self._tell_earlier = True  # what the dropped turns did
 
-    def _with_time(self) -> list[dict[str, Any]]:
-        """History plus the time, added to the newest message only (small models tend to
-        repeat a timestamp at the start of a message back to the user)."""
-        msgs = [dict(m) for m in self._messages]
-        for m in reversed(msgs):
-            if m["role"] == "user":
-                now = time.strftime("%A %d %B %Y, %I:%M %p")
-                m["content"] = f"{m['content']}\n\n[{now}]"
-                break
-        return [{"role": "system", "content": SYSTEM_PROMPT}, *msgs]
+    def _add_earlier(self) -> None:
+        """Say what was done before the first message the model sees. Only when the start
+        of the conversation changes anyway, so Ollama's reuse of earlier work isn't lost."""
+        if not self._tell_earlier or not self._messages:
+            return
+        self._tell_earlier = False
+        line = session.earlier(self._ctx, before=self._times[0] if self._times else time.time())
+        first = next(m for m in self._messages if m["role"] == "user")
+        if line:
+            first["content"] = f"{first['content']}\n[{line}]"
+
+    def _with_system(self) -> list[dict[str, Any]]:
+        return [{"role": "system", "content": SYSTEM_PROMPT}, *self._messages]
 
     def remember_fast_path(
         self, user_text: str, reply: str, calls: Sequence[SkillCall] = ()
@@ -173,6 +195,7 @@ class LocalBrain:
             {"role": "user", "content": user_text},
             {"role": "assistant", "content": reply},
         ]
+        self._times.append(time.time())
 
     # ------------------------------------------------------------------ main loop
 
@@ -181,16 +204,22 @@ class LocalBrain:
         self._close_interrupted_turn()
         self._forget_oldest()
         self._open_turn = len(self._messages)
-        self._messages.append({"role": "user", "content": user_text})
+        # The time goes at the end (small models repeat a timestamp that starts a message)
+        # and stays: changing an old message would make Ollama reread the whole conversation.
+        stamp = " · ".join(filter(None, [time.strftime("%A %d %B %Y, %I:%M %p"),
+                                         session.now_line(self._ctx)]))  # fmt: skip
+        self._messages.append({"role": "user", "content": f"{user_text}\n\n[{stamp}]"})
+        self._times.append(time.time())
+        self._add_earlier()
         try:
             async for chunk in self._run(trace):
                 yield chunk
             self._open_turn = None
         except httpx.ConnectError:
-            self._messages = []
+            self._messages, self._times = [], []
             yield "I can't reach Ollama. Start the Ollama app and try again."
         except ollama.ResponseError as e:
-            self._messages = []
+            self._messages, self._times = [], []
             log.error("Ollama error: %s", e)
             if e.status_code == 404:
                 yield f"The model {self._model} isn't downloaded. Run ollama pull {self._model}."
@@ -199,17 +228,17 @@ class LocalBrain:
 
     async def _run(self, trace: TurnTrace) -> AsyncIterator[str]:
         for _ in range(MAX_STEPS):
-            text_parts: list[str] = []
             tool_calls: list[Any] = []
             stream = await self._client.chat(
                 model=self._model,
-                messages=self._with_time(),
+                messages=self._with_system(),
                 tools=self._tools,
                 stream=True,
                 think=False,
                 options=OPTIONS,
                 keep_alive=self._keep_alive,
             )
+            guard = session.EchoGuard()  # never read out a copied "Now:" line
             async for part in stream:
                 msg = part.message
                 if msg.tool_calls:
@@ -217,11 +246,17 @@ class LocalBrain:
                 if msg.content:
                     if Stage.LLM_FIRST_TOKEN not in trace.marks_ns:
                         trace.mark(Stage.LLM_FIRST_TOKEN)
-                    text_parts.append(msg.content)
-                    if not tool_calls:  # speak plain answers as they stream
-                        yield _speakable(msg.content)
+                    safe = guard.feed(msg.content)
+                    if safe and not tool_calls:  # speak plain answers as they stream
+                        yield _speakable(safe)
+            if (rest := guard.finish()) and not tool_calls:
+                yield _speakable(rest)
+            if guard.stopped and not guard.kept.strip() and not tool_calls:
+                yield "Sorry, what was that?"  # the whole reply was a copied "Now:" line
+                guard.kept = "Sorry, what was that?"
 
-            assistant: dict[str, Any] = {"role": "assistant", "content": "".join(text_parts)}
+            # Remember the reply without a copied "Now:" line, or the model copies it again.
+            assistant: dict[str, Any] = {"role": "assistant", "content": guard.kept.rstrip()}
             if tool_calls:
                 assistant["tool_calls"] = [
                     {"function": {"name": c.function.name, "arguments": dict(c.function.arguments)}}

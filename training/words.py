@@ -69,6 +69,30 @@ PLAY_ARTIST = ["play {}", "play some {}", "put on some {}", "play songs by {}", 
                "I'm in the mood for {}", "let's listen to {}", "some {} please", "play a song from {}"]  # fmt: skip
 MORE_BY = ["play more by them", "another one from the same artist", "something else by them", "more songs like that from the same artist",
            "play more from this artist", "play another of theirs", "more of them please", "another song by her", "more by the same guy"]  # fmt: skip
+HISTORY_SONG = ["what was that song you played earlier", "what was the song from before", "which song did you put on earlier",
+                "remind me what that track was", "what was that music earlier", "the song you played before, what was it",
+                "what did you play for me earlier"]  # fmt: skip
+HISTORY_VIDEO = [
+    "what was that video earlier",
+    "which video did you open before",
+    "what did I watch on YouTube earlier",
+]
+HISTORY_SEARCH = [
+    "what did you search for earlier",
+    "what did I look up before",
+    "what was I searching for",
+]
+HISTORY_ANY = ["what did we do earlier", "what did I ask you before", "what have you done today", "remind me what we did",
+               "what was the last thing I asked you"]  # fmt: skip
+NOW_SONG = ["what's playing", "what song is this", "what's this song", "what is this track", "what's on right now",
+            "what are we listening to"]  # fmt: skip
+NOW_LIST = [
+    "what's on my shopping list",
+    "read my shopping list",
+    "what do I need to buy",
+    "what's left on the list",
+]
+
 WHO_SINGS = ["who's this", "who is this by", "who's the singer", "what song is this", "what's this song called", "whose song is this",
              "who's the artist"]  # fmt: skip
 MOODS = [
@@ -111,9 +135,11 @@ CONTROLS: list[tuple[str, Args, list[str], str]] = [
     ("media_previous", {}, ["previous track", "go back a song", "play the last song again", "back one track", "what was before this, play that"],
      "Previous song."),
     ("system_volume_change", {"direction": "up"}, ["louder please", "turn it up a bit", "I can't hear it", "crank it up", "raise the volume",
-                                                   "it's too quiet", "volume up a little", "make it louder", "increase the sound"], "Volume 60 percent."),
+                                                   "it's too quiet", "volume up a little", "make it louder", "increase the sound",
+                                                   "up a bit", "little higher", "more volume", "bump it up", "slightly louder", "a notch up", "boost it"], "Volume 60 percent."),
     ("system_volume_change", {"direction": "down"}, ["turn it down a little", "lower the volume", "that's loud", "softer please", "my ears hurt",
-                                                     "make it quieter", "reduce the sound", "volume down a bit", "keep it low"], "Volume 40 percent."),
+                                                     "make it quieter", "reduce the sound", "volume down a bit", "keep it low",
+                                                     "softer", "a little softer", "down a bit", "little lower", "slightly quieter", "a notch down", "bring it down", "less loud"], "Volume 40 percent."),
     ("system_mute", {"muted": True}, ["mute it", "mute the computer", "no sound please", "kill the sound", "go silent"], "Muted."),
     ("system_mute", {"muted": False}, ["unmute it", "sound back on", "turn the sound on again", "unmute the computer"], "Unmuted."),
 ]  # fmt: skip
@@ -183,6 +209,35 @@ SEARCH = ["google {}", "search for {}", "look up {}", "search the web for {}", "
           "look online for {}", "search {} on google"]  # fmt: skip
 CORRECT = ["no, I meant {}", "I said {}", "no no, {}", "sorry, {}", "not that, {}", "actually {}", "I meant {}", "wrong one, I want {}", "wait, {} instead",
            "that's not it, {}", "no {}", "make it {} instead"]  # fmt: skip
+TIMER_CANCEL = ["cancel the timer", "stop the timer", "never mind the timer", "kill the timer", "I don't need the timer anymore",
+                "scrap that timer", "turn off the timer", "cancel it", "actually cancel that timer", "forget the timer"]  # fmt: skip
+TIMER_CANCEL_NAMED = ["cancel the {} timer", "stop the {} timer", "I don't need the {} timer anymore", "turn off the {} timer",
+                      "the {} is done, cancel its timer"]  # fmt: skip
+TIMER_CANCEL_ALL = [
+    "cancel all my timers",
+    "stop all the timers",
+    "clear every timer",
+    "get rid of all the timers",
+]
+TIMER_LEFT = ["how long is left", "how much time is left on the timer", "how's my timer doing", "any timers running",
+              "how long have I got", "time left?", "what timers do I have", "how much longer"]  # fmt: skip
+TIMER_LEFT_NAMED = [
+    "how long till the {} is done",
+    "how much time is left on the {} timer",
+    "how's the {} timer doing",
+]
+TIMER_CHANGE = [
+    "change the timer to {}",
+    "make the timer {}",
+    "switch the timer to {}",
+    "can you change the timer to {}",
+]
+TIMER_CHANGE_NAMED = [
+    "change the {} timer to {}",
+    "make the {} timer {}",
+    "set the {} timer to {} instead",
+]
+
 CORRECT_NUMBER = [
     "make it {}",
     "no, {}",
@@ -196,6 +251,36 @@ CORRECT_NUMBER = [
 ]
 COMPLAIN = ["you didn't do it", "that didn't work", "nothing happened", "it's not there", "I don't see it", "but you didn't do that", "try again",
             "it didn't open", "why didn't you do it", "hello? nothing happened"]  # fmt: skip
+
+WRONG_SONG = ["that's the wrong song", "stop, wrong song", "this isn't the song I asked for", "no no, stop that", "that's not what I wanted, stop",
+              "wrong one, turn it off", "not this version, stop it", "stop, I didn't ask for this", "that isn't it, stop", "no, stop playing this"]  # fmt: skip
+WHICH_ALBUM = ["which album is this on", "what's the album called", "what album is this", "which record is this from", "is this from an album",
+               "what album has this song"]  # fmt: skip
+ALBUM_OF = {
+    "Levitating": "Future Nostalgia", "Bad Guy": "When We All Fall Asleep, Where Do We Go?", "Hotel California": "Hotel California",
+    "Billie Jean": "Thriller", "Smells Like Teen Spirit": "Nevermind", "Wonderwall": "What's the Story Morning Glory", "Numb": "Meteora",
+    "In the End": "Hybrid Theory", "Humble": "Damn", "God's Plan": "Scorpion", "Thunderstruck": "The Razors Edge", "Let It Be": "Let It Be",
+    "Imagine": "Imagine", "Cruel Summer": "Lover", "Anti-Hero": "Midnights", "As It Was": "Harry's House", "Viva La Vida": "Viva la Vida",
+    "Counting Stars": "Native", "Take On Me": "Hunting High and Low", "Africa": "Toto IV", "Creep": "Pablo Honey", "Enter Sandman": "the Black Album",
+    "Halo": "I Am Sasha Fierce", "Umbrella": "Good Girl Gone Bad", "Havana": "Camila", "Wake Me Up": "True", "Titanium": "Nothing but the Beat",
+    "Heat Waves": "Dreamland", "Take Me to Church": "Hozier", "Flowers": "Endless Summer Vacation", "Superstition": "Talking Book", "Dreams": "Rumours",
+}  # fmt: skip
+FILMS = ["Titanic", "Frozen", "The Lion King", "Top Gun", "Grease", "La La Land", "Rockstar", "Dilwale", "Barbie", "Guardians of the Galaxy", "Rocky",
+         "Moana", "Lagaan", "Black Panther", "Dirty Dancing", "Aashiqui 2"]  # fmt: skip
+FILM_SONG = ["play the song from {}", "play music from the movie {}", "put on the {} soundtrack", "play that track from the film {}",
+             "I want the songs from {}"]  # fmt: skip
+RECENT = [("last night's football match", "football match last night"), ("today's tennis highlights", "tennis highlights today"),
+          ("yesterday's race", "race highlights yesterday"), ("this week's episode of the news quiz", "news quiz this week"),
+          ("the latest boxing fight", "latest boxing fight"), ("last week's basketball game", "basketball game last week"),
+          ("yesterday's press conference", "press conference yesterday"), ("the new trailer everyone's talking about", "new trailer")]  # fmt: skip
+WATCH_RECENT = ["I want to watch {}", "can I see {}", "show me {}", "put on {}", "let me watch {}"]
+NOT_DONE = [
+    "you didn't {}",
+    "but you forgot to {}",
+    "you only did one, {}",
+    "you still didn't {}",
+    "what about the other thing, {}",
+]
 
 PLACES = [
     "Mumbai",
@@ -263,7 +348,7 @@ _CANT = [
     ("read my messages", "read messages"), ("check my inbox", "check email"), ("what did {p} send me", "read messages"),
     ("scroll up", "scroll up"), ("scroll to the bottom", "scroll to the bottom"), ("go down the page", "scroll down"), ("click on that", "click something"),
     ("press the blue button", "click a button"), ("click on subscribe", "click subscribe"), ("select all the text", "select text"),
-    ("type my address", "type text"), ("write this down for me", "write a note"), ("fill in this form", "fill in a form"), ("press enter", "press a key"),
+    ("type my address", "type text"), ("fill in this form", "fill in a form"), ("press enter", "press a key"),
     ("copy that", "copy text"), ("take a screenshot", "take a screenshot"), ("go back to the previous page", "go back a page"), ("zoom in", "zoom in"),
     ("close this tab", "close a tab"), ("what's on my screen", "read the screen"), ("summarise this page", "read the page"),
     ("book a table for two", "book a table"), ("book me a cab", "book a cab"), ("get me a train ticket to {c}", "book a train ticket"),
@@ -274,7 +359,7 @@ _CANT = [
     ("turn up the heating", "control the heating"), ("switch on the bedroom lamp", "control a lamp"), ("turn the AC off", "control the AC"),
     ("restart my computer", "restart the computer"), ("turn on bluetooth", "change bluetooth"), ("make the screen brighter", "change brightness"),
     ("connect to the wifi", "change wifi"), ("delete that file", "delete a file"), ("rename this folder", "rename a folder"),
-    ("add milk to my shopping list", "add to a list"), ("put a meeting in my calendar for three", "add a calendar event"),
+    ("put a meeting in my calendar for three", "add a calendar event"),
     ("cancel my subscription", "cancel a subscription"), ("post this on instagram", "post online"), ("record my screen", "record the screen"),
     ("print this document", "print"), ("edit this photo", "edit a photo"), ("translate this page", "translate the page"), ("stop the timer", "cancel a timer"),
     ("how long is left on the timer", "check the timer"), ("join my meeting", "join a meeting"), ("play a game with me", "play a game"),
@@ -379,19 +464,20 @@ SMALL_TALK = [
     (["hello", "hi", "hi there", "hey Tommy", "good afternoon", "yo"], ["Hi! What can I do for you?", "Hello! How can I help?", "Hey there!"]),
     (["good night", "I'm going to bed"], ["Good night, sleep well.", "Sleep well!"]),
     (["you're awesome", "good job", "well done Tommy", "I love you", "you're the best"], ["Thank you, that's kind of you.", "Happy to help!", "That made my day."]),
-    (["what's your name", "what are you", "are you Siri", "introduce yourself", "who am I talking to"], ["I'm Tommy, your voice assistant.", "I'm Tommy. I can play music, open apps, set timers and look things up."]),
+    (["what's your name", "what are you", "are you Siri", "introduce yourself", "who am I talking to"], ["I'm Tommy, your voice assistant.", "I'm Tommy. I can play music, open apps, set timers, take notes and look things up."]),
     (["are you human", "are you real", "are you a robot"], ["No, I'm Tommy, a voice assistant.", "I'm software, but a friendly one."]),
     (["who made you", "who built you"], ["I was built to be your own assistant.", "My developer built me to help you by voice."]),
     (["you're stupid", "you're useless", "that was bad", "you keep getting it wrong"], ["Sorry about that. Tell me what you need and I'll try again.", "Sorry. What would you like me to do?"]),
     (["I'm bored", "I'm tired", "I had a bad day", "I'm stressed"], ["Sorry to hear that. Want some music?", "That sounds rough. Shall I play something relaxing?"]),
     (["what's your favourite colour", "what's your favourite food", "do you sleep", "do you have feelings"], ["I don't have one, but I like hearing about yours.", "Not really, I'm software. I'm always ready to help, though."]),
-    (["what else can you do", "what are you able to do", "how can you help me"], ["I can play music, open apps and websites, set timers, change the volume, search, and answer questions."]),
+    (["what else can you do", "what are you able to do", "how can you help me"], ["I can play music, open apps and websites, set timers and reminders, take notes, change the volume, search, and answer questions."]),
     (["I'm home", "I'm back", "guess what"], ["Welcome back!", "Good to hear from you. What's up?"]),
 ]  # fmt: skip
 
 GARBLE_WORDS = ["table", "river", "because", "under", "green", "seven", "the", "was", "of", "my", "orange", "window", "slowly", "if", "button", "but", "twelve", "paper", "near", "walking", "cloud", "than", "his", "spoon", "maybe", "left", "around", "kitchen", "for", "when", "bright", "almost", "towards"]  # fmt: skip
 GARBLED = ["and then the", "his letter", "of the same", "the one with", "in the about", "because he was", "to the of", "they were going", "that her",
-           "which is the", "yes but the other", "it was a", "from the", "so he said", "a little of", "you know the", "the green if", "their picture"]  # fmt: skip
+           "which is the", "yes but the other", "it was a", "from the", "so he said", "a little of", "you know the", "the green if", "their picture", "his bag", "her friend", "my letter", "our dinner",
+           "the message", "a chair", "their phone call", "your picture", "two of the", "some of his", "her car was", "the other day"]  # fmt: skip
 
 
 def garble(r: random.Random) -> str:
@@ -400,9 +486,13 @@ def garble(r: random.Random) -> str:
     )
 
 
-PERSONAL = ["what's my name", "when is my birthday", "where did I leave my keys", "what did I do yesterday", "who is my best friend", "how old am I",
-            "where do I live", "what's my wifi password", "what's my favourite song", "what did I eat this morning", "what's my dog called",
-            "when's my anniversary", "where do I work", "what did I say yesterday", "what's my phone number"]  # fmt: skip
+# Nothing Tommy keeps could answer these.
+PERSONAL = ["what's my name", "what did I do yesterday", "who is my best friend", "how old am I", "where do I live", "what's my favourite song",
+            "what did I eat this morning", "where do I work", "what did I say yesterday", "am I late"]  # fmt: skip
+# A note could answer these: look, and say so if there's none.
+LOOKUP = [("where did I leave my keys", "keys"), ("what's my wifi password", "wifi password"), ("what's my dog called", "dog"),
+          ("when's my anniversary", "anniversary"), ("what's my phone number", "phone number"), ("where did I park", "park"),
+          ("what's the door code", "door code"), ("when is my birthday", "birthday"), ("what's my locker number", "locker")]  # fmt: skip
 DONT_KNOW = [
     "I don't know that, sorry.",
     "Sorry, I don't know that about you.",
@@ -419,7 +509,8 @@ SETTLED = [
 ]
 VAGUE = [
     (["open something", "open an app", "start a program", "launch an app for me", "open that thing"], "Which app should I open?", "app"),
-    (["play something", "put a song on", "I want to hear a song", "play that song", "play the one I like"], "What would you like to hear?", "song"),
+    (["play something", "put a song on", "I want to hear a song", "play that song", "play the one I like", "play this", "put that on", "start it playing",
+      "play the other one", "play that thing", "play the one from before", "play this one for me", "put something on"], "What would you like to hear?", "song"),
     (["start a timer", "I need a timer", "set an alarm", "time this", "remind me later"], "How long should I set it for?", "timer"),
     (["search for something", "look something up", "google something for me", "find something"], "What should I search for?", "search"),
 ]  # fmt: skip
@@ -430,3 +521,124 @@ MISHEARD = [("the weeknd", "the weekend"), ("coldplay", "cold play"), ("arijit",
 def date(r: random.Random) -> str:
     d = datetime.date(2026, 1, 1) + datetime.timedelta(days=r.randrange(1200))
     return f"{d:%A}, {d.day} {d:%B %Y}"
+
+
+# ------------------------------------------------------------------ notes, lists, reminders
+# (the note, words that find it again: every one of them is in the note)
+NOTES = [("the wifi password for the office is bluefish22", "wifi password"), ("the spare key is under the blue pot", "spare key"),
+         ("the bike lock combination is 5023", "bike lock"), ("Anna's flight lands at 6:40", "Anna's flight"), ("my locker number is 318", "locker"),
+         ("the meeting moved to room B", "meeting"), ("Dev takes his coffee black", "Dev"), ("the car insurance renews in March", "car insurance"),
+         ("I owe Sam twenty dollars", "Sam"), ("the dentist's number is 555 0192", "dentist"), ("the hotel booking reference is QX7741", "hotel booking"),
+         ("Leo's shoe size is 34", "shoe size"), ("the boiler was serviced in October", "boiler"), ("the recipe needs two cups of flour", "recipe"),
+         ("we agreed to launch on the 14th", "launch"), ("Priya's birthday is on the 9th of June", "Priya's birthday"),
+         ("the landlord's email is on the lease", "landlord"), ("the router restarts if you hold the button for ten seconds", "router"),
+         ("I left the umbrella at Rahul's", "umbrella"), ("the gym closes at ten on Sundays", "gym"),
+         ("an idea for the blog: a post about home workouts", "blog"), ("the parcel tracking number is 7781 2290", "parcel")]  # fmt: skip
+NOTE_ADD = ["note that {}", "make a note that {}", "jot down that {}", "write down that {}", "remember that {}", "take a note, {}", "save a note: {}",
+            "note: {}", "can you remember that {}", "put in my notes that {}", "add a note that {}", "keep a note that {}"]  # fmt: skip
+NOTE_RECALL = ["what did I note about {}", "look up {} in my notes", "check my notes for {}", "what was that note about {}", "find my note about {}",
+               "anything in my notes about {}"]  # fmt: skip
+NOTE_LIST = ["what notes do I have", "read my notes back", "what have I written down", "go through my notes", "any notes?", "tell me my notes",
+             "what's in my notes", "list my notes"]  # fmt: skip
+NOTE_UNDO = ["delete that", "scrap that", "remove that", "forget that", "never mind, delete it", "take that out", "undo that", "no, delete that one"]  # fmt: skip
+NOTE_DELETE = ["delete the note about {}", "remove my note about {}", "get rid of the note about {}", "I don't need the note about {} any more"]  # fmt: skip
+
+LIST_ITEMS = {"shopping": ["milk", "eggs", "bread", "coffee", "bananas", "dish soap", "batteries", "tomatoes", "olive oil", "cheese", "toothpaste",
+                           "pasta", "apples", "paper towels", "butter", "oats"],
+              "to do": ["fix the shelf", "pay the gas bill", "email the landlord", "clean the garage", "renew the car tax", "book a haircut"],
+              "packing": ["passport", "phone charger", "sunscreen", "headphones", "swimsuit", "adapter plug"]}  # fmt: skip
+LIST_SAID = {
+    "shopping": ["shopping", "shopping", "grocery"],
+    "to do": ["to do", "to-do"],
+    "packing": ["packing"],
+}
+LIST_ADD = ["add {i} to my {l} list", "put {i} on the {l} list", "{i} on the {l} list please", "add {i} to the {l} list",
+            "can you add {i} to my {l} list", "stick {i} on my {l} list"]  # fmt: skip
+ADD_SHOPPING = ["we need {i}, add that to the {l} list", "we're out of {i}, put it on the {l} list"]
+LIST_MORE = ["and {}", "oh and {} too", "also {}", "{} as well", "add {} too", "plus {}"]
+LIST_GOT = ["cross off {}", "take {} off the list", "remove {} from the list", "tick off {}"]
+GOT_SHOPPING = ["I've got the {}", "I bought the {}", "got the {}", "picked up the {}"]
+LIST_SHOW = [
+    "what's on my {} list",
+    "read my {} list",
+    "read me the {} list",
+    "what's left on the {} list",
+    "what's on the {} list",
+]
+SHOW_SHOPPING = ["what do I need to buy", "what do we need from the shop", "what's left to buy"]
+
+TASKS = ["call the dentist", "pay the electricity bill", "book the car service", "send the invoice", "pick up the dry cleaning",
+         "buy a birthday card for Mum", "take the bins out", "check in for my flight", "return the library books", "cancel the gym trial",
+         "back up my laptop", "order printer ink", "reply to Priya's email", "move the car", "feed the cat", "submit my timesheet"]  # fmt: skip
+DAYS = [
+    "tomorrow",
+    "tomorrow",
+    "today",
+    "on Friday",
+    "on Monday",
+    "next Tuesday",
+    "on Saturday",
+    "Sunday",
+    "on Wednesday",
+]
+PART_OF_DAY = [
+    "tomorrow morning",
+    "this evening",
+    "tonight",
+    "Friday afternoon",
+    "Monday morning",
+    "this afternoon",
+    "Saturday evening",
+]
+REMIND = ["remind me to {t} {w}", "remind me {w} to {t}", "set a reminder to {t} {w}", "{w}, remind me to {t}", "can you remind me to {t} {w}",
+          "add a reminder to {t} {w}", "I need to {t} {w}, remind me"]  # fmt: skip
+REMIND_NO_TIME = ["remind me to {}", "set a reminder to {}", "I need a reminder to {}", "make sure I remember to {}", "I mustn't forget to {}",
+                  "add a reminder to {}"]  # fmt: skip
+NEW_DAY = ["make it {}", "actually {}", "no, {}", "change it to {}", "sorry, {} instead"]
+REMINDER_SHOW = ["what are my reminders", "any reminders?", "read my reminders", "what do I have to remember", "what have I got coming up",
+                 "list my reminders", "do I have any reminders"]  # fmt: skip
+REMINDER_DONE = ["tick off the reminder to {}", "mark the reminder to {} as done", "the reminder to {} can go, it's done",
+                 "I'm done with the reminder to {}"]  # fmt: skip
+
+NOTE_START = ["take notes", "start taking notes", "I'm going to dictate", "can you take down some notes", "I want to note a few things down",
+              "let me dictate something", "get ready to write some points down", "write this down for me", "take down what I say",
+              "I'll give you some points to write down", "notes mode", "start a note, I'll dictate"]  # fmt: skip
+FINISH = ["done", "that's all", "I'm done", "finished", "that's it"]
+DICTATED = ["the budget is due Friday", "hire two more designers", "the client wants a demo", "move the launch to spring", "fix the login bug first",
+            "ask Sam about the contract", "book the venue for the offsite"]  # fmt: skip
+READ_BACK = [
+    "read those back",
+    "what did I just say",
+    "read me what you wrote",
+    "go over those again",
+    "read them out",
+    "can you read the notes back",
+]
+
+# Too specific for a small model to know: a year and a name. Search instead of guessing.
+EVENTS = ["Tour de France", "Wimbledon men's final", "Booker Prize", "Eurovision Song Contest", "Nobel Prize in Chemistry", "Ballon d'Or",
+          "Australian Open women's final", "best picture Oscar", "Super Bowl", "Monaco Grand Prix"]  # fmt: skip
+LEADERS = [("prime minister", "Australia"), ("president", "Brazil"), ("prime minister", "Canada"), ("president", "Kenya"), ("chancellor", "Germany"),
+           ("prime minister", "Italy"), ("president", "South Korea")]  # fmt: skip
+TOWNS = ["Pune", "Leeds", "Porto", "Kraków", "Adelaide", "Nagoya", "Denver", "Ghent"]
+
+
+def obscure(r: random.Random) -> tuple[str, str]:
+    """(question, search words)."""
+    year = r.randint(1960, 2023)
+    kind = r.random()
+    if kind < 0.45:
+        event = r.choice(EVENTS)
+        said = r.choice(("who won the {y} {e}", "who won the {e} in {y}", "{y} {e} winner"))
+        return said.format(y=year, e=event), f"{year} {event} winner"
+    if kind < 0.75:
+        role, country = r.choice(LEADERS)
+        said = r.choice(
+            ("who was the {r} of {c} in {y}", "who was {c}'s {r} in {y}", "{c} {r} in {y}")
+        )
+        return said.format(r=role, c=country, y=year), f"{country} {role} {year}"
+    town = r.choice(TOWNS)
+    said = r.choice(
+        ("what was the population of {t} in {y}", "how many people lived in {t} in {y}")
+    )
+    return said.format(t=town, y=year), f"{town} population {year}"

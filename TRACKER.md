@@ -42,6 +42,61 @@ Rules:
 
 ## Log
 
+### 2026-12-19 02:03 IST — Music turned down while listening, Whisper with words to expect, session memory
+- **Phase:** 4
+- **Type:** decision
+- **Summary:** For the user's Indian English accent and smoother conversations: Spotify is turned down while Tommy listens; Whisper large-v3-turbo is now the default speech-to-text, with a list of words to expect; and code now keeps the facts of a session (an action log, a "Now:" line, an "Earlier:" line and a new `assistant_history` action), so memory no longer depends on the chat text alone (ADRs 0019, 0020).
+- **How it works:** `MusicDucker` lowers Spotify's own volume to 25% when listening starts and restores it when the turn ends (also on a false wake, a cancel and shutdown); changes run in order in the background. `WhisperSTT` passes a prompt of fixed words plus live ones (list items, timer names, songs played in the last day) and drops text invented from the prompt. Every skill that acts is logged in notes.db; `session.now_line()` builds "Now: Spotify playing …; pasta timer, 9 minutes left; shopping list: …" from live state, added to each new message; `session.earlier()` adds "Earlier: played …; opened … (time)" when old turns are dropped or a new conversation starts. `PlaybackWatch` now reads the current song too. Also fixed: Spotify search asked for 1 result, and with limit=1 Spotify returns Starboy for "blinding lights"; it now asks for 10 and picks the best name match (remixes, covers and slowed versions only if asked for). The ducking script used the AppleScript keyword `before` as a name and never compiled; a test now compiles both scripts. The notes database connection is shared across threads (SQLite is built serialized), because Whisper reads its hints on its own thread; this crashed the first start-up. Turn audio saving is on. Round three's training data teaches the "Now:" line (what's playing, cancelling a timer that started before the chat) and `assistant_history`.
+- **Tech used:** mlx-whisper (initial prompt), AppleScript (Spotify volume and current track), SQLite, regex rules.
+- **Files:** tommy/ducking.py, tommy/session.py, tommy/skills/history.py, tommy/stt/whisper.py, tommy/notes.py, tommy/pipeline.py, tommy/conversation.py, tommy/brain/{local,llm,tuned,compact}.py, tommy/skills/base.py, tommy/intents.py, tommy/router/rules.py, tommy/config.py, tommy/app.py, training/{make_data,words,train}.py, tests/test_{ducking,session}.py, docs/adr/0019, docs/adr/0020
+- **Metrics:** Speech-to-text, 24 commands in three Indian English macOS voices: Parakeet 3 wrong words at 0.13 s; Whisper 2 at 0.92 s; Whisper with hints 0 at 0.99 s ("The Weeknd" aside). Training data: 7,601 examples, 63% with a "Now:" line, longest 387 tokens. Qwen 3.5 4B conversations: 146/174 turns (84%), the same rate as before (125/148). In 7 replies Qwen copied a "Now:" or "Earlier:" line into its answer; `EchoGuard` now keeps those from being spoken or remembered.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** compare speech-to-text on the user's saved recordings; duck YouTube in Chrome too; train round three.
+
+### 2026-12-18 02:05 IST — Timers kept by Tommy: change, cancel, time left
+- **Phase:** 4
+- **Type:** decision
+- **Summary:** "Make it eight minutes" started a second timer, because timers ran in the Clock app and Clock can't stop or change a timer from outside. Tommy now keeps timers itself, so they can be changed, cancelled and checked by voice. Replaces the Clock timers of ADR 0017 (ADR 0018).
+- **How it works:** Each timer is an asyncio task plus a row in a new `timers` table in notes.db; on start Tommy restarts the ones still running and mentions any that ended in the last 15 minutes. `timer_set` replaces the latest timer when the user says it's a change ("make it", "I meant", "change the pasta timer") or within a minute of the timer starting; "another"/"also" always adds one. New actions `timer_cancel` (latest, by name, or all) and `timer_show` (time left), with rules for the common phrasings. When a timer ends: a notification with a chime, and Tommy says which one. The Tommy Timer shortcut, its generator and the Clock code are removed. Round three's training data gains timer cancel, check and change examples.
+- **Tech used:** asyncio, SQLite, AppleScript `display notification`, regex rules.
+- **Files:** tommy/timers.py, tommy/skills/timers.py, tommy/notes.py, tommy/skills/base.py, tommy/intents.py, tommy/router/rules.py, tommy/app.py, tommy/brain/local.py, training/make_data.py, training/words.py, tests/test_timers.py, evals, README.md, ARCHITECTURE.md, docs/adr/0018
+- **Metrics:** Qwen 3.5 4B: new timer conversation 5/5, corrections 4/4. Router fast path 70/70 correct. Training data: 7,603 examples, including 57 cancel, 38 time-left and 29 change-by-name turns.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** retrain round three so the fine-tuned model knows timer_cancel and timer_show.
+
+### 2026-12-18 01:41 IST — Fixes from a live session: notes, reminders, music, speed
+- **Phase:** 4
+- **Type:** fix
+- **Summary:** A 13-minute live session (logs/turns.jsonl) showed slow replies, a parking spot that was never really saved, a made-up reminder time, a wrong list item that stayed, a timer "change" that wasn't, and a song request with "uh" in it playing the wrong song. Each one is fixed or now handled.
+- **How it works:** The local model's history no longer changes on every turn: the time is stamped onto each message once, when it's added, and old turns are dropped in halves instead of one at a time, so Ollama can reuse what it already read. "Note down my parking spot?" with nothing after it now asks what to write instead of saving the question. Questions about the user's own things search notes before saying "I don't know". A reminder time the user never said is dropped. Hesitation sounds ("uh", "um") are removed anywhere in a sentence, not just at the start, and from music searches. Note-taking mode starts only when the user asks for it, and "thank you" ends it. Follow-up listening also counts music already playing in Spotify, not only music Tommy started. Durations understand "half an hour", "a quarter of an hour", "two and a half minutes", "a couple of minutes".
+- **Tech used:** Python regex (new tommy/fillers.py, shared by the router and the music skill), Ollama prompt reuse, AppleScript (Spotify player state, checked without launching Spotify).
+- **Files:** tommy/brain/local.py, tommy/router/rules.py, tommy/fillers.py, tommy/skills/media.py, tommy/skills/notes.py, tommy/conversation.py, tommy/app.py, tommy/spoken_numbers.py, tests
+- **Metrics:** Replayed session: replies grew 0.3 s → 3–4 s over the conversation before; about 0.5 s (spoken) and 1.7–2.2 s (actions) after. All tests, ruff, mypy (97 files) and the router check pass.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** speech while Tommy is thinking is still dropped (the "for eight minutes" cut-off); a corrected reminder time makes a second reminder; timers can't be stopped or changed; music can false-trigger the wake word ("hey tommy" model plus a verifier); turn on save_turn_audio to study mishearings.
+
+### 2026-12-18 00:30 IST — Fine-tuning round three prepared (not trained)
+- **Phase:** 3
+- **Type:** feat
+- **Summary:** New examples and code so the tuned model can do notes, lists, reminders and dictation, set timers of the right length, and search rather than guess year-specific facts. Training has not been run.
+- **How it works:** The model now writes a timer's length in the user's words and `to_skill()` in the tuned brain converts it with `parse_duration`; history shows it back the same way (`to_model()`). The simulator gained 18 moves for notes, lists and reminders, keeps all world state consistent when a line is rejected, and never teaches repeating a save. When dictation ends, Tommy tells the model ("Saved 3 points.") without the dictated words. `parse_duration` now understands "a quarter of an hour", "two and a half minutes" and "a couple of minutes", and no longer reads the "hr" in "three" as hours.
+- **Tech used:** the existing simulator and MLX trainer; no new libraries.
+- **Files:** tommy/brain/tuned.py, tommy/brain/__init__.py, tommy/spoken_numbers.py, training/make_data.py, training/words.py, training/train.py, tests/test_tuned_brain.py, tests/test_router.py, docs/adr/0016-fine-tuned-local-model.md, training/README.md, PLAN.md
+- **Metrics:** 7,602 training and 401 validation examples (round two: 5,700 and 300), longest 355 tokens; 1,901 steps, about 135 minutes. Router 64/64.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** train and test round three (asks first); "Sorry, 8" after a reminder adds a second reminder instead of moving the first.
+
+### 2026-12-16 13:25 IST — Fine-tuning round two: results
+- **Phase:** 3
+- **Type:** decision
+- **Summary:** Round two (same settings, new examples aimed at round one's mistakes) scored 45/50 on unseen conversations (round one 43), 90/98 on older ones (92) and 82/88 single commands (79). It set wrong timer lengths and named the wrong people, so round one stays the tuned model.
+- **How it works:** Each model ran every conversation three times through Ollama; the misses were identical each time. Also adds `_repair` in the tuned brain (near-miss action names fixed, invalid optional arguments dropped) and 50 unseen conversation lines (blind2).
+- **Tech used:** mlx-lm LoRA, Ollama int4.
+- **Files:** tommy/brain/tuned.py, evals/conversations.yaml, evals/run_conversations.py, evals/run_evals.py, training/make_data.py, training/words.py
+- **Metrics:** training 98.4 min, peak 5.2 GB. Qwen3.5 4B for comparison: 42/50, 90/98, 81/88.
+- **Commit / PR:** not committed yet
+- **Follow-ups:** round three.
+
 ### 2026-12-16 13:05 IST — Detailed design document
 - **Phase:** 3
 - **Type:** docs

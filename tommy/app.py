@@ -4,7 +4,7 @@ uv run tommy                       # start the voice loop
 uv run tommy --text                # type commands instead of speaking (tests the brain)
 uv run tommy --text --dry-run      # ...without actually doing anything
 uv run tommy --echo                # Phase 1 mode: repeat what was heard
-uv run tommy --stt whisper         # use Whisper instead of Parakeet
+uv run tommy --stt parakeet        # faster speech-to-text (Whisper is the default)
 uv run tommy --barge-in speech     # interrupt by just talking (use headphones)
 uv run tommy --say "Hello there"   # speak a sentence and exit
 uv run tommy --orb-demo            # preview the on-screen orb (no microphone)
@@ -20,7 +20,7 @@ import time
 from collections.abc import AsyncIterator, Callable
 from typing import TYPE_CHECKING, get_args
 
-from tommy import __version__, models
+from tommy import __version__, models, timers
 from tommy.config import BargeInMode, Settings, SttBackend
 from tommy.notes import NoteStore
 from tommy.stt import SpeechToText
@@ -97,11 +97,12 @@ def device(value: str | None) -> int | str | None:
     return int(value) if value is not None and value.isdigit() else value
 
 
-def make_stt(settings: Settings) -> SpeechToText:
+def make_stt(settings: Settings, hints: Callable[[], str] | None = None) -> SpeechToText:
+    """``hints``: words to expect right now (Whisper only; Parakeet can't take a prompt)."""
     if settings.stt_backend == "whisper":
         from tommy.stt.whisper import WhisperSTT
 
-        return WhisperSTT(settings.whisper_repo)
+        return WhisperSTT(settings.whisper_repo, hints=hints)
     from tommy.stt.parakeet import ParakeetSTT
 
     return ParakeetSTT(settings.parakeet_repo)
@@ -179,6 +180,8 @@ async def text_mode(settings: Settings, dry_run: bool) -> None:
     )
     brain = make_brain(settings, ctx)
     await warm_up_brain(brain)
+    if not dry_run:
+        timers.restore(ctx)
     print(f"Tommy text mode ({brain_label(settings)})"
           f"{' [dry run]' if dry_run else ''}. Empty line to quit.")  # fmt: skip
     while True:
@@ -251,16 +254,18 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
 
         turn_model = SmartTurn(models.SMART_TURN)
         timed("warm up Smart Turn", turn_model.warm_up)
-    stt = make_stt(settings)
+    ctx = SkillContext(
+        dry_run=args.dry_run, notes=NoteStore(None if args.dry_run else settings.notes_path)
+    )
+    from tommy.session import stt_hints
+
+    stt = make_stt(settings, hints=lambda: stt_hints(ctx))
     tts = make_tts(settings)
     timed(f"warm up STT ({stt.name})", stt.warm_up)
     timed("warm up TTS (kokoro)", tts.warm_up)
 
     speaker = Speaker(tts.sample_rate, device=device(args.output_device))
     mic = Microphone(settings.sample_rate, settings.frame_samples, device=device(args.input_device))
-    ctx = SkillContext(
-        dry_run=args.dry_run, notes=NoteStore(None if args.dry_run else settings.notes_path)
-    )
     if args.echo:
         responder = echo_responder
     else:
@@ -271,10 +276,15 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
             "warm up brain (%s): %.0f ms", brain_label(settings), (time.perf_counter() - t0) * 1000
         )
         responder = brain.respond
-    from tommy.conversation import PlaybackWatch
+    from tommy.conversation import PlaybackWatch, spotify_now
+    from tommy.ducking import MusicDucker
 
+    ducker = None
+    if 0 < settings.duck_music_percent < 100 and not args.dry_run:
+        ducker = MusicDucker(settings.duck_music_percent)
     loop = VoiceLoop(
-        started_playback=PlaybackWatch(ctx),
+        ducker=ducker,
+        started_playback=PlaybackWatch(ctx, music_now=spotify_now),
         dictating=lambda: ctx.taking_notes is not None and ctx.taking_notes.active,
         turn_model=turn_model,
         settings=settings,
@@ -294,6 +304,8 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
         ),
     )
     ctx.announce = loop.announce
+    if not args.dry_run:
+        timers.restore(ctx)  # timers that were running when Tommy last quit
     phrase = settings.wake_model.split("_v")[0].replace("_", " ").title()
     log.info('Ready. Say "%s" (barge-in: %s). Ctrl+C to quit.', phrase, settings.barge_in)
     overlay = None
@@ -310,6 +322,9 @@ async def run_voice_loop(settings: Settings, args: argparse.Namespace) -> None:
     try:
         await loop.run(mic.frames())
     finally:
+        if ducker is not None:  # never leave the music turned down
+            ducker.restore()
+            await ducker.settle()
         if overlay:
             overlay.close()
         speaker.close()

@@ -66,7 +66,7 @@ flowchart LR
         Brain -- reply --> Voice
     end
     Voice -- speech --> You
-    Skills --> Apps["Mac apps:<br/>Spotify, Chrome,<br/>Reminders, Clock"]
+    Skills --> Apps["Mac apps:<br/>Spotify, Chrome,<br/>Reminders"]
     Skills --> Net["Internet, when needed:<br/>Spotify, YouTube, web search"]
 ```
 
@@ -138,14 +138,16 @@ word.
 | Wake word | openWakeWord | Free, local, can learn "Hey Tommy" | ADR 0004 |
 | Is someone speaking? | Silero VAD | Small and reliable | ADR 0007 |
 | Have they finished? | Smart Turn v3 plus a word check | Silence alone cuts people off | ADR 0011 |
-| Speech-to-text | Parakeet 0.6B on MLX | About 0.1 s per command | ADR 0001 |
+| Speech-to-text | Whisper large-v3-turbo on MLX, with words to expect | Better with accents and names; about 1 s | ADR 0019 |
+| | Parakeet 0.6B on MLX (`--stt parakeet`) | About 0.13 s per command | ADR 0001 |
 | Language model | Qwen3.5 4B through Ollama (default) | Free and offline | ADR 0009 |
 | | Our fine-tuned 1.7B model (`--llm tuned`) | About 5x faster, far less memory | ADR 0016 |
 | | Claude (`--llm claude`) | Most capable; billed per use | ADR 0008 |
 | Text-to-speech | Kokoro on MLX, voice `af_heart` | Natural and quick | ADR 0006 |
 | Music | Spotify Web API and AppleScript | Can start any song | ADR 0010 |
 | Notes | SQLite | One file, saves instantly | ADR 0017 |
-| Reminders, timers | Mac Reminders and Clock apps | Work when Tommy is closed | ADR 0017 |
+| Reminders | Mac Reminders app | Works when Tommy is closed | ADR 0017 |
+| Timers | Kept by Tommy, saved in SQLite | Can be changed and cancelled | ADR 0018 |
 | Orb | WebGL page in a small Mac window | Reusable on Windows | ADR 0014 |
 
 MLX is Apple's library for running models on the Mac's graphics chip.
@@ -323,8 +325,17 @@ Three details matter:
 - **When unsure, pass.** A wrong guess is worse than a slower answer.
 
 **Memory.** Fast-path turns are passed to the model too, through `remember_fast_path()`.
-Otherwise "no, I meant 15" would make no sense after a rule had set the timer. Everything is
-forgotten after 5 minutes of quiet.
+Otherwise "no, I meant 15" would make no sense after a rule had set the timer. The chat is
+forgotten after 5 minutes of quiet, but the facts are not (ADR 0020, `tommy/session.py`):
+
+- Every action is logged in notes.db, for "what was that song earlier?" (`assistant_history`).
+- Each new message ends with a **Now:** line built by code: the song playing, running timers,
+  lists. "Pause it" and "cancel the timer" work even in a new conversation.
+- When old turns are dropped or a new conversation starts, the first message gets an
+  **Earlier:** line: what Tommy did in the last 3 hours, from the log.
+
+**Listening.** While Tommy listens, Spotify is turned down to 25% (`tommy/ducking.py`), so the
+microphone hears the user rather than the song.
 
 ## 12. Language models
 
@@ -441,10 +452,13 @@ the date:
 | You say | Goes to | Works with Tommy closed |
 |---|---|---|
 | "Remind me tomorrow at 5" | Reminders app, through AppleScript | Yes |
-| "Set a timer for 10 minutes" | Clock app, through the Tommy Timer shortcut | Yes |
-| The same, without the shortcut or if it fails | A timer inside Tommy | No |
+| "Set a timer for 10 minutes" | A timer inside Tommy, saved in notes.db | Restarts with Tommy |
 
-Clock can't name a timer, so Tommy says "your pasta timer is done" itself, if it's running.
+Timers live in `tommy/timers.py`; the skills (`tommy/skills/timers.py`) start, change, cancel
+and report them. A new length replaces the latest timer if the user says it's a change
+("make it 15", "I meant", "change the pasta timer") or it comes within a minute of the
+timer starting. "Another" or "also" always starts a second one. When a timer ends, Tommy
+shows a notification with a chime and says which one it was (ADR 0018).
 
 **Take notes** sets `ctx.taking_notes`. Each sentence is then saved without the model until you
 say "done", or until 90 seconds pass without a new point.
@@ -496,7 +510,7 @@ speaking, cancel if listening or thinking.
 | Invalid arguments | Nothing runs; says it didn't get that |
 | A skill crashes | Says it didn't work; the details go in the console |
 | A reminder can't be saved | Speaks up, even though it has already answered |
-| The Clock shortcut fails | Uses its own timer, and for later ones until restarted |
+| A notification can't be shown | Plays a chime instead |
 | Spotify isn't connected | Opens Spotify and explains how to connect |
 | The orb crashes | Carries on without it |
 | The sentence made no sense | Asks "Sorry, what was that?" |

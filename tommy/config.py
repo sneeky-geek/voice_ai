@@ -79,6 +79,8 @@ class Settings(BaseModel):
     # openWakeWord processes 80 ms frames (1280 samples at 16 kHz); everything uses this size.
     frame_ms: int = 80
     earcon: bool = True  # short beep when the wake word is heard
+    # Turn Spotify down to this percent of its volume while you talk; 0 or 100 turns it off.
+    duck_music_percent: int = Field(default=25, ge=0, le=100)
 
     # ---- Wake word ----
     # Stand-in until the custom "hey_tommy" model is trained (docs/design/wake-word-training.md).
@@ -92,8 +94,9 @@ class Settings(BaseModel):
     # treated as background (TV, other people), not the user. None turns the gate off.
     vad_level_gate_db: float | None = 18.0
     # Save the audio of each turn (what speech-to-text heard) to logs/turn_audio/, so a
-    # misheard command can be turned into an eval case with evals/triage.py. Off by default.
-    save_turn_audio: bool = False
+    # misheard command can be turned into an eval case with evals/triage.py. Stays on this
+    # Mac. On while speech-to-text is tuned to the user's voice.
+    save_turn_audio: bool = True
     # Conversation mode: after Tommy replies, keep listening this long for a follow-up
     # without the wake word. Each reply opens a new window. 0 turns it off (only replies
     # ending in a question then listen for an answer).
@@ -123,7 +126,9 @@ class Settings(BaseModel):
     max_utterance_ms: int = 15_000
 
     # ---- Speech-to-text ----
-    stt_backend: SttBackend = "parakeet"
+    # whisper: better with accents and names, and takes a list of words to expect (about
+    # 1 s a command on an M3). parakeet: about 0.13 s, American English first.
+    stt_backend: SttBackend = "whisper"
     parakeet_repo: str = models.PARAKEET_REPO
     whisper_repo: str = models.WHISPER_REPO
 

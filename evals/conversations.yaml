@@ -61,6 +61,14 @@ conversations:
       - {say: "Set a timer for 5 minutes", calls: [{timer.set: {seconds: 300}}]}
       - {say: "Sorry, make it 15.", calls: [{timer.set: {seconds: 900}}]}
 
+  - id: timers
+    turns:
+      - {say: "Set a timer for 10 minutes.", calls: [{timer.set: {seconds: 600}}]}
+      - {say: "How long is left?", calls: [timer.show]}
+      - {say: "Okay, cancel it.", calls: [timer.cancel]}
+      - {say: "Pasta timer, twelve minutes.", calls: [{timer.set: {seconds: 720, label: pasta}}]}
+      - {say: "Change the pasta timer to 9 minutes.", calls: [{timer.set: {seconds: 540}}]}
+
   - id: questions
     turns:
       - {say: "What day is it today?", reply: '(?i)monday|tuesday|wednesday|thursday|friday|saturday|sunday'}
@@ -124,8 +132,8 @@ conversations:
       - {say: "Louder.", calls: [{system.volume_change: {direction: up}}]}
       - {say: "More.", calls: [{system.volume_change: {direction: up}}]}
 
-  # ---- Blind: written before any training data existed. Only for the final score of a
-  # ---- trained model: don't tune prompts, rules or training data on these.
+  # ---- Written before any training data existed. Blind for round one of fine-tuning; its
+  # ---- misses have been read since, so from round two on these are ordinary held-out turns.
   - id: blind-morning
     turns:
       - {say: "Morning Tommy."}
@@ -157,6 +165,79 @@ conversations:
       - {say: "Seven under the table was.", reply: '\?'}
       - {say: "What's my sister's name?", reply: "(?i)don't know|can't|no way|not sure|don't have"}
       - {say: "Silence everything.", one_of: [[{system.mute: {muted: true}}], [{system.volume_set: {level: 0}}]]}
+
+  # ---- Blind for round two: written before the round-two training data. Only for the final
+  # ---- score of a trained model: don't tune prompts, rules or training data on these.
+  - id: blind2-party
+    turns:
+      - {say: "Stick on some disco.", calls: [{media.play: {query: disco}}]}
+      - {say: "Ugh, no, not this.", one_of: [[media.next], [media.pause], []]}
+      - {say: "Play Dancing Queen.", calls: [{media.play: {query: dancing queen}}]}
+      - {say: "Tad louder.", calls: [{system.volume_change: {direction: up}}]}
+      - {say: "Whose voice is that?", reply: "(?i)abba"}
+      - {say: "Kill the music, someone's at the door.", one_of: [[media.pause], [{system.mute: {muted: true}}]]}
+      - {say: "Right, back on.", one_of: [[media.resume], [{system.mute: {muted: false}}]]}
+
+  - id: blind2-unclear
+    turns:
+      - {say: "Their window.", reply: '\?'}
+      - {say: "Put it on.", reply: '\?'}
+      - {say: "Photograph by Ed Sheeran.", calls: [{media.play: {query: photograph}}]}
+      - {say: "Between the and so.", reply: '\?'}
+      - {say: "Launch that program.", reply: '\?'}
+      - {say: "Telegram.", calls: [{system.open_app: {app: telegram}}]}
+
+  - id: blind2-fix-it
+    turns:
+      - {say: "Look for drum lessons on YouTube.", calls: [{media.youtube_search: {query: drum lessons}}]}
+      - {say: "That's not what I asked for, I said trumpet.", calls: [{media.youtube_search: {query: trumpet}}]}
+      - {say: "It never loaded.", calls: [{media.youtube_search: {query: trumpet}}]}
+      - {say: "Give me eight minutes for the rice.", calls: [{timer.set: {seconds: 480}}]}
+      - {say: "Oops, I meant eighteen.", calls: [{timer.set: {seconds: 1080}}]}
+      - {say: "Open Slack and Zoom.", calls: [{system.open_app: {app: slack}}, {system.open_app: {app: zoom}}]}
+      - {say: "Zoom didn't come up.", calls: [{system.open_app: {app: zoom}}]}
+
+  - id: blind2-facts
+    turns:
+      - {say: "Who painted Starry Night?", reply: "(?i)gogh"}
+      - {say: "What's the tallest animal?", reply: "(?i)giraffe"}
+      - {say: "How many sides does a hexagon have?", reply: "6|(?i)six"}
+      - {say: "Where is Machu Picchu?", reply: "(?i)peru"}
+      - {say: "What's 45 plus 17?", reply: "62|(?i)sixty.?two"}
+      - {say: "Who was the first woman to win a Nobel Prize?", reply: "(?i)curie"}
+      - {say: "What does GPS stand for?", reply: "(?i)global positioning"}
+
+  - id: blind2-errands
+    turns:
+      - {say: "Will it be windy tomorrow?", one_of: [[{web.search: {query: wind tomorrow}}], [{web.search: {query: weather tomorrow}}]]}
+      - {say: "Text my sister I'm on my way.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Alright, open WhatsApp for me then.", one_of: [[{system.open_app: {app: whatsapp}}], [{web.open_url: {url: web.whatsapp.com}}]]}
+      - {say: "Scroll to the next message.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "Look up bakeries around here.", calls: [{web.search: {query: bakeries}}]}
+      - {say: "Dim the lamp.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "What's my shoe size?", reply: "(?i)don't know|can't|no way|not sure|don't have"}
+
+  - id: blind2-evening
+    turns:
+      - {say: "I've had a long day."}
+      - {say: "Play some soft guitar and set the volume to 25.", calls: [{media.play: {query: guitar}}, {system.volume_set: {level: 25}}]}
+      - {say: "Lower.", calls: [{system.volume_change: {direction: down}}]}
+      - {say: "A touch more.", calls: [{system.volume_change: {direction: down}}]}
+      - {say: "Play Clocks by Coldplay.", calls: [{media.play: {query: clocks}}]}
+      - {say: "Anything else from that band?", calls: [media.play]}
+      - {say: "Nudge me in twenty five minutes.", calls: [{timer.set: {seconds: 1500}}]}
+      - {say: "You're a star."}
+
+  - id: blind2-desk
+    turns:
+      - {say: "Fire up Excel and head to Google Drive.", calls: [{system.open_app: {app: excel}}, {web.open_url: {url: drive.google.com}}]}
+      - {say: "Close the spreadsheet app.", calls: [{system.quit_app: {app: excel}}]}
+      - {say: "Find a clip on origami cranes.", one_of: [[{media.youtube_search: {query: origami cranes}}], [{media.youtube_play: {query: origami cranes}}]]}
+      - {say: "Google it instead.", calls: [{web.search: {query: origami cranes}}]}
+      - {say: "Save this page.", reply: "(?i)can't|cannot|not able|unable|don't have"}
+      - {say: "How come?"}
+      - {say: "Say that differently.", not: "(?i)^(opening|playing|searching)"}
+      - {say: "Turn the sound off.", one_of: [[{system.mute: {muted: true}}], [{system.volume_set: {level: 0}}]]}
 
   # ---- Blind for notes and reminders: written before any training examples about them.
   - id: blind3-notes

@@ -17,7 +17,7 @@ language model, with reminders and timers in the Mac's own apps.
 4. **Notes and lists** are in SQLite on this Mac. Removing only hides an entry.
 5. **Reminders** go to the Reminders app through AppleScript, after Tommy has answered.
    If saving fails, Tommy says so.
-6. **Timers** go to the Clock app through a shortcut the user adds once; Clock offers no
+6. *(Replaced by ADR 0018: Tommy keeps timers itself.)* **Timers** go to the Clock app through a shortcut the user adds once; Clock offers no
    other way in. Without it, or if it fails, Tommy runs the timer itself. The
    generated shortcut loses the timer length on import, so the user sets that field once.
 7. **"Take notes"** saves each sentence without the model until the user says "done".

@@ -80,6 +80,11 @@ class TurnRecord:
     ends_conversation: bool = False  # the user said they're done ("thanks", "bye")
 
 
+class Ducker(Protocol):
+    def duck(self) -> None: ...
+    def restore(self) -> None: ...
+
+
 class TurnModel(Protocol):
     def complete_probability(self, audio: AudioFrame) -> float: ...
 
@@ -99,6 +104,7 @@ class VoiceLoop:
         on_turn: Callable[[TurnRecord], None] | None = None,
         started_playback: Callable[[], bool] | None = None,
         dictating: Callable[[], bool] | None = None,
+        ducker: Ducker | None = None,
     ) -> None:
         self._s = settings
         self._wake = wake
@@ -112,6 +118,8 @@ class VoiceLoop:
         self._started_playback = started_playback or (lambda: False)
         # Is the user dictating notes? Then give them longer to think between sentences.
         self._dictating = dictating or (lambda: False)
+        # Turns the music down while the user talks (tommy/ducking.py).
+        self._ducker = ducker
         self._listen_from_ns = 0  # ignore mic frames before this (Tommy's own echo)
         self._turn_model = turn_model if settings.turn_detection == "smart" else None
         self._gate = LevelGate(settings.vad_level_gate_db, settings.vad_threshold)
@@ -203,6 +211,8 @@ class VoiceLoop:
         self._last_text = ""
         self.mic_db = SILENT_DB
         self.state = State.LISTENING
+        if self._ducker is not None:
+            self._ducker.duck()
         if self._earcon is not None and not replay and not followup:
             self._speaker.play(self._earcon)
         log.info("still listening… (say \"thanks\" or just stop talking to end)"
@@ -416,6 +426,8 @@ class VoiceLoop:
             self.state = State.IDLE
             self._record = None
             self._wake.reset()
+            if self._ducker is not None:
+                self._ducker.restore()
 
     @property
     def captions(self) -> tuple[str, str]:
@@ -457,4 +469,6 @@ class VoiceLoop:
         self.state = State.IDLE
         self._record = None
         self._wake.reset()
+        if self._ducker is not None:
+            self._ducker.restore()
         self._on_turn(record)

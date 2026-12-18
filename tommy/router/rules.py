@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from tommy.fillers import HESITATION
 from tommy.intents import Intent
 from tommy.skills.macos import resolve_app
 from tommy.skills.sites import resolve_site
@@ -39,6 +40,7 @@ def normalize(text: str) -> str:
     t = text.lower().strip().replace("%", " percent")
     t = re.sub(r"[!?,;:\"]", " ", t)
     t = re.sub(r"\.(?!\w)", " ", t)  # sentence dots, not 'youtube.com'
+    t = HESITATION.sub(" ", t)  # "play uh blinding lights": Spotify found Cuff It
     t = re.sub(r"\s+", " ", t).strip()
     t = _FILLERS_START.sub("", t)
     t = _FILLERS_END.sub("", t).strip()
@@ -132,6 +134,87 @@ def timer(t: str) -> Route | None:
         return None
     seconds = parse_duration(m.group("d") or m.group("d2"))
     return Route(Intent.TIMER_SET, {"seconds": seconds}) if seconds else None
+
+
+_WHICH = r"(?: (?:the|my|that|this|those|these))?(?: (?P<label>[a-z ]+?))?"
+_NOT_A_NAME = {"current", "running", "last", "latest", "active", "old", "first", "other"}
+_TIMER_CHANGE = re.compile(
+    r"^(?:change|make|switch|move)" + _WHICH + r" timer (?:to |into )?(?P<d>.+)$"
+)
+_TIMER_CANCEL = re.compile(
+    r"^(?:cancel|stop|delete|remove|clear|kill|end|turn off|get rid of|scrap|never ?mind)"
+    r"(?P<all> all(?: of)?)?" + _WHICH + r" (?P<n>timers?)$"
+)
+_TIMER_SHOW = [
+    re.compile(p)
+    for p in (
+        r"^how (?:much time|long)(?: is|'s)? (?:left|remaining|to go)(?: on"
+        + _WHICH
+        + r" timer)?$",
+        r"^(?:check|show me)" + _WHICH + r" timers?$",
+        r"^(?:what|which|any) timers?(?: are| do i have| have i got)?"
+        r"(?: running| set| on| going)?$",
+        r"^(?:do i have|are there|is there)(?: any| a)? timers?(?: running| set| on| going)?$",
+        r"^how(?:'s| is)" + _WHICH + r" timer(?: doing| going| looking)?$",
+    )
+]
+
+
+def _label(m: re.Match[str]) -> dict[str, Any]:
+    label = (m.group("label") or "").strip()
+    return {"label": label} if label and label not in _NOT_A_NAME else {}
+
+
+_BACK = (
+    r"(?: earlier| before| last time| just now| a (?:while|bit|minute) ago| today"
+    r"| yesterday)?"
+)
+_SONG = r"(?P<k>song|track|music|video)"
+_DID = r"(?P<k>play(?:ed)?|search(?:ed)? for|open(?:ed)?)"
+_HISTORY = [
+    (re.compile(r"^what (?:was )?(?:that |the )?(?:last )?" + _SONG + r"(?: was that)?"
+                r"(?: (?:you|we) (?:just )?(?:played|put on|were playing))?" + _BACK + "$"), "k"),
+    (re.compile(r"^what (?:did (?:you|we) )?(?:just )?" + _DID + _BACK + "$"), "k"),
+    (re.compile(r"^what (?:did (?:we|you|i) (?:do|ask(?: you)?(?: to do)?)|have you done)"
+                + _BACK + "$"), ""),
+]  # fmt: skip
+
+
+def history(t: str) -> Route | None:
+    for pattern, group in _HISTORY:
+        if m := pattern.match(t):
+            about = m.group(group) if group else ""
+            return Route(Intent.HISTORY, {"about": about} if about else {})
+    return None
+
+
+_CONTEXT_FREE.add(history)  # "that song" here means one from earlier, not from this chat
+rule(history)
+
+
+@rule
+def timer_change(t: str) -> Route | None:
+    """ "Change the pasta timer to 15 minutes": the skill replaces the running one."""
+    m = _TIMER_CHANGE.match(t)
+    seconds = parse_duration(m.group("d")) if m else None
+    return Route(Intent.TIMER_SET, {"seconds": seconds, **_label(m)}) if m and seconds else None
+
+
+@rule
+def timer_cancel(t: str) -> Route | None:
+    m = _TIMER_CANCEL.match(t)
+    if not m:
+        return None
+    every = bool(m.group("all")) or m.group("n") == "timers"
+    return Route(Intent.TIMER_CANCEL, {**_label(m), **({"all": True} if every else {})})
+
+
+@rule
+def timer_show(t: str) -> Route | None:
+    for pattern in _TIMER_SHOW:
+        if m := pattern.match(t):
+            return Route(Intent.TIMER_SHOW, _label(m) if "label" in pattern.groupindex else {})
+    return None
 
 
 _DOMAIN = re.compile(r"^[a-z0-9\-]+(?:\.[a-z0-9\-]+)*\.(?:com|org|net|in|io|ai|dev|co|app)$")

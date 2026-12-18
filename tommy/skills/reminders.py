@@ -1,22 +1,17 @@
-"""The Mac's own Reminders and Clock apps.
+"""The Mac's own Reminders app.
 
-Reminders is scripted with AppleScript: about 0.2 s once the app is running, several
-seconds the first time. Clock can't be scripted, but offers "Start Timer" to the Shortcuts
-app, so timers go through a small shortcut the user adds once (README, "Mac timers").
-All text is passed as arguments, never pasted into the script.
+Scripted with AppleScript: about 0.2 s once the app is running, several seconds the first
+time. All text is passed as arguments, never pasted into the script. Timers are kept by
+Tommy itself (tommy/timers.py): the Clock app can't stop or change one from outside.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
 
 from tommy.skills import macos
 
-TIMER_SHORTCUT = "Tommy Timer"
-_broken = False  # the shortcut failed once: a faulty one asks questions on screen
 SLOW_START_S = 30.0  # the first call opens the Reminders app
 
 # The date is set piece by piece: AppleScript reads date strings by the Mac's region.
@@ -94,20 +89,3 @@ async def unfinished() -> list[Reminder]:
 async def complete(name: str) -> bool:
     """Tick it off (not delete), so it can be brought back."""
     return await macos.run("osascript", "-e", _COMPLETE, name, timeout=SLOW_START_S) == "ok"
-
-
-async def start_clock_timer(seconds: int) -> bool:
-    """Start a timer in the Clock app. False if the shortcut isn't installed or failed before."""
-    global _broken
-    if _broken or TIMER_SHORTCUT not in (await macos.run("shortcuts", "list")).splitlines():
-        return False
-    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
-        f.write(str(seconds))
-    try:
-        await macos.run("shortcuts", "run", TIMER_SHORTCUT, "--input-path", f.name, timeout=20.0)
-    except Exception:
-        _broken = True
-        raise
-    finally:
-        Path(f.name).unlink(missing_ok=True)
-    return True

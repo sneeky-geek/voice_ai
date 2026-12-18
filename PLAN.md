@@ -120,7 +120,7 @@ The fast path skips the LLM entirely, which saves 300–500 ms.
 | Pipeline framework | Own asyncio state machine (ADR 0007) | Pipecat | Decided |
 | Wake word | openWakeWord, custom "Hey Tommy" + verifier on user's voice | Picovoice Porcupine | Decided — D4 |
 | VAD / end of turn | Silero VAD + Smart Turn v3 (audio end-of-turn model) + word check for unfinished sentences (ADR 0011) | Fixed silence (`--turn silence`) | Implemented |
-| Speech-to-text | Local: Parakeet TDT 0.6B v2 on MLX (114 ms p50, 3.5% WER synthetic) | Whisper large-v3-turbo on MLX (10x slower); cloud only if local misses SLOs | Decided — D1 |
+| Speech-to-text | Local: Whisper large-v3-turbo on MLX with words to expect (better with the user's accent and names; ~1 s) (ADR 0019) | Parakeet TDT 0.6B v2 on MLX (0.13 s) with `--stt parakeet`; cloud only if local misses SLOs | Decided — D1, revised |
 | LLM | Local: Qwen3.5 4B via Ollama, free and offline (ADR 0009) | Claude Opus 5.5 with `--llm claude` (ADR 0008); gemma4:e4b (too much memory on 16 GB) | Decided — D5 |
 | Text-to-speech | Local: Kokoro-82M on MLX via mlx-audio (ADR 0006) | kokoro-onnx (CPU, 3x slower); cloud only if local misses SLOs | Decided — D1 |
 | Echo cancellation | Headphones (Phase 1), then Swift helper using macOS voice processing | — | Proposed |
@@ -233,9 +233,14 @@ Each phase ends with exit criteria. A phase is done only when its demo meets the
 - [x] On-screen orb: breathes while listening, moves with Tommy's voice, click to interrupt (ADR 0014)
 - [x] Conversation quality: no repeated actions, time/date, two-part requests, corrections, honest refusals; conversation eval (ADR 0015)
 - [x] Fine-tuned 1.7B model as an option, `--llm tuned`: 2.3 GB, 0.3 s replies, accuracy level with Qwen (ADR 0016)
-- [x] Notes, lists and "take notes" mode; reminders in the Mac's Reminders app, timers in Clock (ADR 0017)
-- [ ] Fine-tuning round three: teach the tuned model notes and reminders
-- [ ] Fine-tuning round two (weak spots, valid-actions-only output), then decide whether it becomes the default
+- [x] Notes, lists and "take notes" mode; reminders in the Mac's Reminders app (ADR 0017)
+- [x] Timers kept by Tommy: change, cancel, time left, survive a restart (ADR 0018, replaces Clock timers)
+- [x] Spotify turned down while listening; Whisper with words to expect (ADR 0019)
+- [x] Session memory: action log, "Now:" and "Earlier:" lines, `assistant_history` (ADR 0020)
+- [ ] Compare speech-to-text on the user's own saved recordings; tune or fine-tune for their accent
+- [x] Fine-tuning round two: fixed its targets but broke timer lengths; round one kept (ADR 0016)
+- [ ] Fine-tuning round three: notes and reminders, timer lengths worked out in code (prepared, not trained)
+- [ ] Decide whether the tuned model becomes the default, after round three and real spoken use
 
 ### Phase 4 — Agentic tasks and booking (~3 weeks)
 - [ ] Browser agent: Playwright on persistent Chrome profile, Claude plans steps

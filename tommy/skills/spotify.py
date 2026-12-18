@@ -18,6 +18,7 @@ import hashlib
 import http.server
 import json
 import logging
+import re
 import secrets
 import threading
 import time
@@ -128,6 +129,42 @@ def login(client_id: str, timeout_s: float = 300) -> None:
 # ----------------------------------------------------------------------------- API client
 
 
+# Versions people rarely mean unless they say so.
+_VARIANTS = ("remix", "slowed", "reverb", "sped up", "karaoke", "instrumental", "cover",
+             "acoustic", "live", "8d", "lofi", "nightcore", "edit")  # fmt: skip
+
+
+def _plain(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+
+def best_match(items: list[dict[str, Any]], query: str) -> dict[str, Any] | None:
+    """The result whose name matches what was asked for; Spotify's own order breaks ties.
+
+    "track:x artist:y" style queries are read as their words. A remix, cover or slowed
+    version only wins if the query asks for one.
+    """
+    if not items:
+        return None
+    asked = _plain(re.sub(r"\b(?:track|artist|album):", " ", query))
+    words = set(asked.split())
+
+    def score(item: dict[str, Any]) -> int:
+        name = _plain(str(item.get("name", "")))
+        main = _plain(re.split(r" - |\(", str(item.get("name", "")))[0])
+        artists = _plain(" ".join(str(a.get("name", "")) for a in item.get("artists") or []))
+        points = 0
+        if main and (main == asked or asked.startswith(main + " ") or asked.endswith(" " + main)):
+            points += 4  # "blinding lights", or "blinding lights the weeknd"
+        elif words and words <= set(f"{name} {artists}".split()):
+            points += 2
+        if any(v in name and v not in asked for v in _VARIANTS):
+            points -= 3
+        return points
+
+    return max(enumerate(items), key=lambda pair: (score(pair[1]), -pair[0]))[1]
+
+
 class SpotifyAPI:
     """Blocking client; call it from a worker thread (asyncio.to_thread)."""
 
@@ -194,9 +231,11 @@ class SpotifyAPI:
     # ------------------------------------------------------------------ helpers
 
     def search(self, query: str, kind: str) -> dict[str, Any] | None:
-        res = self.request("GET", "/search", {"q": query, "type": kind, "limit": 1})
-        items = (res or {}).get(f"{kind}s", {}).get("items") or []
-        return items[0] if items and items[0] else None
+        # Ten results, not one: with limit=1 Spotify ranks differently, and "blinding
+        # lights" came back as Starboy. The best match by name is chosen here instead.
+        res = self.request("GET", "/search", {"q": query, "type": kind, "limit": 10})
+        items = [i for i in (res or {}).get(f"{kind}s", {}).get("items") or [] if i]
+        return best_match(items, query)
 
     def user_id(self) -> str:
         if self._user_id is None:
